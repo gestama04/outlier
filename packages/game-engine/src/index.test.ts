@@ -73,8 +73,10 @@ describe("normalizeAnswer", () => {
     );
   });
 
-  it("normalizes an article-only input to an empty answer", () => {
-    expect(normalizeAnswer("a", "en").normalized).toBe("");
+  it("preserves single-token inputs that match an article (e.g. chemical symbols)", () => {
+    expect(normalizeAnswer("O", "pt").normalized).toBe("o");
+    expect(normalizeAnswer("Os", "pt").normalized).toBe("os");
+    expect(normalizeAnswer("a", "en").normalized).toBe("a");
   });
 });
 
