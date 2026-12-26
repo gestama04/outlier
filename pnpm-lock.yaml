@@ -269,6 +269,12 @@ importers:
 
   packages/db:
     dependencies:
+      '@outlier/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@outlier/game-engine':
+        specifier: workspace:*
+        version: link:../game-engine
       drizzle-orm:
         specifier: ^0.44.2
         version: 0.44.7(postgres@3.4.11)
@@ -282,9 +288,25 @@ importers:
       drizzle-kit:
         specifier: ^0.31.4
         version: 0.31.11
+      tsx:
+        specifier: ^4.19.3
+        version: 4.23.16
       typescript:
         specifier: ^5.8.3
         version: 5.9.3
+
+  packages/game-engine:
+    dependencies:
+      '@outlier/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+    devDependencies:
+      typescript:
+        specifier: ^5.8.3
+        version: 5.9.3
+      vitest:
+        specifier: ^3.2.4
+        version: 3.2.7(@types/node@22.20.8)(jiti@1.21.7)(tsx@4.23.16)
 
 packages:
 

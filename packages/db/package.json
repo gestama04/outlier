@@ -6,15 +6,19 @@
   "scripts": {
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
+    "db:seed": "tsx src/seed.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@outlier/contracts": "workspace:*",
+    "@outlier/game-engine": "workspace:*",
     "drizzle-orm": "^0.44.2",
     "postgres": "^3.4.7"
   },
   "devDependencies": {
     "@types/node": "^22.15.30",
     "drizzle-kit": "^0.31.4",
+    "tsx": "^4.19.3",
     "typescript": "^5.8.3"
   }
 }
