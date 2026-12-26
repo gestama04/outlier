@@ -34,6 +34,16 @@ export const RoundSubmitSchema = z.object({
   answer: z.string().trim().min(1).max(100)
 });
 
+export const DailyQuerySchema = z.object({
+  locale: LocaleSchema.default("en")
+});
+
+export const DailySubmitRequestSchema = z.object({
+  dailyChallengeId: z.string().uuid(),
+  answer: z.string().trim().min(1).max(100),
+  requestId: z.string().uuid()
+});
+
 export const AnswerEvaluationSchema = z.object({
   rawText: z.string(),
   normalizedText: z.string(),
@@ -47,10 +57,41 @@ export const AnswerEvaluationSchema = z.object({
   tier: RarityTierSchema
 });
 
+export const CrowdAnswerStatSchema = z.object({
+  displayName: z.string(),
+  estimatedProbability: z.number().min(0).max(1),
+  tier: RarityTierSchema
+});
+
+export const DailySubmissionResultSchema = z.object({
+  id: z.string().uuid(),
+  dailyChallengeId: z.string().uuid(),
+  evaluation: AnswerEvaluationSchema,
+  crowdComparison: z.array(CrowdAnswerStatSchema),
+  totalValidSubmissions: z.number().int().nonnegative(),
+  submittedAt: z.string().datetime(),
+  shareText: z.string()
+});
+
+export const DailyChallengeResponseSchema = z.object({
+  dailyChallengeId: z.string().uuid(),
+  challengeDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  locale: LocaleSchema,
+  prompt: z.string(),
+  type: ChallengeTypeSchema,
+  totalValidSubmissions: z.number().int().nonnegative(),
+  existingSubmission: DailySubmissionResultSchema.nullable()
+});
+
 export type Locale = z.infer<typeof LocaleSchema>;
 export type ChallengeType = z.infer<typeof ChallengeTypeSchema>;
 export type RarityTier = z.infer<typeof RarityTierSchema>;
 export type AnswerMatchType = z.infer<typeof AnswerMatchTypeSchema>;
 export type RoomJoin = z.infer<typeof RoomJoinSchema>;
 export type RoundSubmit = z.infer<typeof RoundSubmitSchema>;
+export type DailyQuery = z.infer<typeof DailyQuerySchema>;
+export type DailySubmitRequest = z.infer<typeof DailySubmitRequestSchema>;
 export type AnswerEvaluation = z.infer<typeof AnswerEvaluationSchema>;
+export type CrowdAnswerStat = z.infer<typeof CrowdAnswerStatSchema>;
+export type DailySubmissionResult = z.infer<typeof DailySubmissionResultSchema>;
+export type DailyChallengeResponse = z.infer<typeof DailyChallengeResponseSchema>;

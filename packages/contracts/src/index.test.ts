@@ -3,6 +3,11 @@ import {
   AnswerEvaluationSchema,
   AnswerMatchTypeSchema,
   ChallengeTypeSchema,
+  CrowdAnswerStatSchema,
+  DailyChallengeResponseSchema,
+  DailyQuerySchema,
+  DailySubmissionResultSchema,
+  DailySubmitRequestSchema,
   LocaleSchema,
   RarityTierSchema,
   RoomJoinSchema,
@@ -134,6 +139,110 @@ describe("RoundSubmitSchema", () => {
     expect(RoundSubmitSchema.parse(validSubmission)).toEqual({
       ...validSubmission,
       answer: "answer"
+    });
+  });
+
+  describe("daily mode schemas", () => {
+    const dailyChallengeId = "550e8400-e29b-41d4-a716-446655440010";
+    const submissionId = "550e8400-e29b-41d4-a716-446655440011";
+    const validEvaluation = {
+      rawText: "San Marino",
+      normalizedText: "san marino",
+      matched: true,
+      valid: true,
+      canonicalAnswerId: "550e8400-e29b-41d4-a716-446655440012",
+      displayName: "San Marino",
+      matchType: "exact" as const,
+      estimatedProbability: 0.04,
+      score: 46,
+      tier: "OUTLIER" as const
+    };
+    const validResult = {
+      id: submissionId,
+      dailyChallengeId,
+      evaluation: validEvaluation,
+      crowdComparison: [
+        {
+          displayName: "Switzerland",
+          estimatedProbability: 0.35,
+          tier: "COMMON" as const
+        }
+      ],
+      totalValidSubmissions: 12,
+      submittedAt: "2025-01-02T03:04:05.000Z",
+      shareText: "I beat the crowd!"
+    };
+
+    it("defaults daily queries to English and accepts Portuguese", () => {
+      expect(DailyQuerySchema.parse({})).toEqual({ locale: "en" });
+      expect(DailyQuerySchema.parse({ locale: "pt" })).toEqual({ locale: "pt" });
+      expect(DailyQuerySchema.safeParse({ locale: "es" }).success).toBe(false);
+    });
+
+    it("trims and bounds daily submission answers", () => {
+      expect(
+        DailySubmitRequestSchema.parse({
+          dailyChallengeId,
+          requestId: submissionId,
+          answer: "  San Marino  "
+        }).answer
+      ).toBe("San Marino");
+      expect(
+        DailySubmitRequestSchema.safeParse({
+          dailyChallengeId,
+          requestId: submissionId,
+          answer: "  "
+        }).success
+      ).toBe(false);
+      expect(
+        DailySubmitRequestSchema.safeParse({
+          dailyChallengeId,
+          requestId: submissionId,
+          answer: "x".repeat(101)
+        }).success
+      ).toBe(false);
+    });
+
+    it("validates crowd stat probabilities and rarity tiers", () => {
+      expect(CrowdAnswerStatSchema.parse(validResult.crowdComparison[0])).toEqual(
+        validResult.crowdComparison[0]
+      );
+      expect(
+        CrowdAnswerStatSchema.safeParse({
+          displayName: "Swiss",
+          estimatedProbability: 1.1,
+          tier: "COMMON"
+        }).success
+      ).toBe(false);
+    });
+
+    it("accepts complete result and challenge response payloads", () => {
+      expect(DailySubmissionResultSchema.parse(validResult)).toEqual(validResult);
+      expect(
+        DailyChallengeResponseSchema.parse({
+          dailyChallengeId,
+          challengeDate: "2025-01-02",
+          locale: "en",
+          prompt: "Name a landlocked European country",
+          type: "closed",
+          totalValidSubmissions: 12,
+          existingSubmission: validResult
+        }).existingSubmission
+      ).toEqual(validResult);
+    });
+
+    it("rejects malformed daily response identifiers and dates", () => {
+      expect(
+        DailyChallengeResponseSchema.safeParse({
+          dailyChallengeId: "bad-id",
+          challengeDate: "2025/01/02",
+          locale: "en",
+          prompt: "Prompt",
+          type: "closed",
+          totalValidSubmissions: 0,
+          existingSubmission: null
+        }).success
+      ).toBe(false);
     });
   });
 

@@ -1,5 +1,6 @@
 import {
   boolean,
+  doublePrecision,
   index,
   integer,
   pgTable,
@@ -71,6 +72,72 @@ export const challengeAnswers = pgTable(
     uniqueIndex("challenge_answers_challenge_canonical_unique").on(
       table.challengeId,
       table.canonicalAnswerId
+    )
+  ]
+);
+
+export const players = pgTable("players", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  anonymousTokenHash: text("anonymous_token_hash").notNull().unique(),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .defaultNow()
+    .notNull()
+});
+
+export const dailyChallenges = pgTable(
+  "daily_challenges",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    challengeDate: varchar("challenge_date", { length: 10 }).notNull(),
+    locale: varchar("locale", { length: 10 }).notNull(),
+    challengeId: uuid("challenge_id")
+      .notNull()
+      .references(() => challenges.id),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull()
+  },
+  (table) => [
+    uniqueIndex("daily_challenges_date_locale_unique").on(
+      table.challengeDate,
+      table.locale
+    )
+  ]
+);
+
+export const dailySubmissions = pgTable(
+  "daily_submissions",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    dailyChallengeId: uuid("daily_challenge_id")
+      .notNull()
+      .references(() => dailyChallenges.id),
+    playerId: uuid("player_id")
+      .notNull()
+      .references(() => players.id),
+    requestId: uuid("request_id").notNull(),
+    rawText: text("raw_text").notNull(),
+    normalizedText: text("normalized_text").notNull(),
+    canonicalAnswerId: uuid("canonical_answer_id").references(
+      () => canonicalAnswers.id
+    ),
+    valid: boolean("valid").notNull(),
+    matchType: varchar("match_type", { length: 20 }).notNull(),
+    estimatedProbability: doublePrecision("estimated_probability").notNull(),
+    scoreAwarded: integer("score_awarded").notNull(),
+    tier: varchar("tier", { length: 20 }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull()
+  },
+  (table) => [
+    uniqueIndex("daily_submissions_challenge_player_unique").on(
+      table.dailyChallengeId,
+      table.playerId
+    ),
+    uniqueIndex("daily_submissions_player_request_unique").on(
+      table.playerId,
+      table.requestId
     )
   ]
 );

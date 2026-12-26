@@ -1,14 +1,322 @@
 import cors from "@fastify/cors";
 import Fastify from "fastify";
+import type { FastifyReply, FastifyRequest } from "fastify";
 import { Server } from "socket.io";
+import Redis from "ioredis";
+import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
-import { RoomJoinSchema } from "@outlier/contracts";
+import {
+  AnswerEvaluationSchema,
+  DailyChallengeResponseSchema,
+  DailyQuerySchema,
+  DailySubmissionResultSchema,
+  DailySubmitRequestSchema,
+  RoomJoinSchema
+} from "@outlier/contracts";
+import type {
+  AnswerEvaluation,
+  CrowdAnswerStat,
+  DailySubmissionResult,
+  Locale
+} from "@outlier/contracts";
+import { evaluateAnswer, scoreAnswer } from "@outlier/game-engine";
+import type { ChallengeCatalogEntry } from "@outlier/game-engine";
+import { createPostgresDailyStore } from "./daily-store.js";
+import type {
+  DailyChallenge,
+  DailyStore,
+  NewDailySubmission,
+  StoredDailySubmission
+} from "./daily-store.js";
 
-export function createServer() {
+const DEVELOPMENT_SESSION_SECRET = "outlier-local-development-session-secret";
+const CACHE_PREFIX = "outlier:v1:";
+const RATE_LIMIT_SCRIPT = `
+local count = redis.call("INCR", KEYS[1])
+if count == 1 then
+  redis.call("EXPIRE", KEYS[1], ARGV[1])
+end
+return count
+`;
+
+export interface RateLimiter {
+  consume(identityHash: string): Promise<boolean>;
+}
+
+export interface CatalogCache {
+  getOrLoad(
+    key: string,
+    loader: () => Promise<ChallengeCatalogEntry[]>
+  ): Promise<ChallengeCatalogEntry[]>;
+}
+
+export interface ServerDependencies {
+  store: DailyStore;
+  rateLimiter: RateLimiter;
+  catalogCache: CatalogCache;
+  sessionSecret?: string;
+  now?: () => Date;
+  close?: () => Promise<void>;
+}
+
+function createProductionDependencies(): ServerDependencies {
+  if (process.env.NODE_ENV === "production" && !process.env.SESSION_SECRET) {
+    throw new Error("SESSION_SECRET must be configured in production");
+  }
+  const store = createPostgresDailyStore(
+    process.env.DATABASE_URL ??
+      "postgresql://outlier:outlier_dev@localhost:5432/outlier"
+  );
+  const redis = new Redis(
+    process.env.REDIS_URL ?? "redis://127.0.0.1:6379",
+    {
+      lazyConnect: true,
+      maxRetriesPerRequest: 1,
+      retryStrategy: () => null
+    }
+  );
+  redis.on("error", (error) => {
+    console.warn("Redis connection error", error.message);
+  });
+
+  return {
+    store,
+    sessionSecret: process.env.SESSION_SECRET ?? DEVELOPMENT_SESSION_SECRET,
+    rateLimiter: {
+      async consume(identityHash) {
+        const count = await redis.eval(
+          RATE_LIMIT_SCRIPT,
+          1,
+          `${CACHE_PREFIX}rate:${identityHash}`,
+          60
+        );
+        return Number(count) <= 20;
+      }
+    },
+    catalogCache: {
+      async getOrLoad(key, loader) {
+        try {
+          const cached = await redis.get(key);
+          if (cached) {
+            const parsed: unknown = JSON.parse(cached);
+            if (isCatalog(parsed)) {
+              return parsed;
+            }
+            console.warn("Daily catalog cache entry was invalid; using Postgres");
+          }
+        } catch (error) {
+          console.warn("Daily catalog cache read failed; using Postgres", error);
+        }
+        const catalog = await loader();
+        try {
+          await redis.set(key, JSON.stringify(catalog), "EX", 300);
+        } catch (error) {
+          console.warn("Daily catalog cache write failed", error);
+        }
+        return catalog;
+      }
+    },
+    async close() {
+      redis.disconnect();
+      await store.close?.();
+    }
+  };
+}
+
+function isCatalog(value: unknown): value is ChallengeCatalogEntry[] {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (entry) =>
+        typeof entry === "object" &&
+        entry !== null &&
+        typeof entry.canonicalAnswerId === "string" &&
+        typeof entry.displayName === "string" &&
+        Array.isArray(entry.aliases) &&
+        entry.aliases.every((alias: unknown) => typeof alias === "string") &&
+        typeof entry.valid === "boolean" &&
+        typeof entry.priorWeight === "number"
+    )
+  );
+}
+
+function createPlayerToken(secret: string): string {
+  const playerId = randomUUID();
+  const signature = createHmac("sha256", secret)
+    .update(playerId)
+    .digest("base64url");
+  return `${playerId}.${signature}`;
+}
+
+function verifyPlayerToken(token: string, secret: string): boolean {
+  const [playerId, signature, extra] = token.split(".");
+  if (
+    extra !== undefined ||
+    !playerId ||
+    !signature ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+      playerId
+    )
+  ) {
+    return false;
+  }
+  const expected = createHmac("sha256", secret).update(playerId).digest();
+  const actual = Buffer.from(signature, "base64url");
+  return actual.length === expected.length && timingSafeEqual(actual, expected);
+}
+
+function readCookie(
+  cookieHeader: string | undefined,
+  name: string
+): string | null {
+  if (!cookieHeader) {
+    return null;
+  }
+  for (const part of cookieHeader.split(";")) {
+    const [key, ...value] = part.trim().split("=");
+    if (key === name) {
+      try {
+        return decodeURIComponent(value.join("="));
+      } catch {
+        return null;
+      }
+    }
+  }
+  return null;
+}
+
+function getUtcDate(date: Date): string {
+  return date.toISOString().slice(0, 10);
+}
+
+function createCrowdComparison(
+  catalog: ChallengeCatalogEntry[],
+  stats: Awaited<ReturnType<DailyStore["getStats"]>>
+): CrowdAnswerStat[] {
+  return catalog
+    .filter((entry) => entry.valid)
+    .map((entry) => ({
+      displayName: entry.displayName,
+      ...scoreAnswer({
+        valid: true,
+        canonicalAnswerId: entry.canonicalAnswerId,
+        count: stats.submissionCounts[entry.canonicalAnswerId] ?? 0,
+        totalValidSubmissions: stats.totalValidSubmissions,
+        priorCatalog: catalog
+      })
+    }))
+    .sort(
+      (left, right) =>
+        right.estimatedProbability - left.estimatedProbability ||
+        left.displayName.localeCompare(right.displayName)
+    )
+    .slice(0, 5)
+    .map((entry) => ({
+      displayName: entry.displayName,
+      estimatedProbability: entry.estimatedProbability,
+      tier: entry.tier
+    }));
+}
+
+function createShareText(
+  score: number,
+  date: string,
+  locale: Locale
+): string {
+  return locale === "pt"
+    ? `Fiz ${score}/100 no Desafio Diário Outlier (${date}) — consegues superar a multidão?`
+    : `I scored ${score}/100 in Outlier's Daily Challenge (${date}) — can you beat the crowd?`;
+}
+
+function toSubmissionResult(
+  submission: StoredDailySubmission,
+  challenge: DailyChallenge,
+  catalog: ChallengeCatalogEntry[],
+  stats: Awaited<ReturnType<DailyStore["getStats"]>>
+): DailySubmissionResult {
+  const matched = submission.canonicalAnswerId !== null;
+  const displayName = matched
+    ? catalog.find(
+        (entry) => entry.canonicalAnswerId === submission.canonicalAnswerId
+      )?.displayName ?? null
+    : null;
+  const evaluation: AnswerEvaluation = AnswerEvaluationSchema.parse({
+    rawText: submission.rawText,
+    normalizedText: submission.normalizedText,
+    matched,
+    valid: submission.valid,
+    canonicalAnswerId: submission.canonicalAnswerId,
+    displayName,
+    matchType: submission.matchType,
+    estimatedProbability: submission.estimatedProbability,
+    score: submission.scoreAwarded,
+    tier: submission.tier
+  });
+  return DailySubmissionResultSchema.parse({
+    id: submission.id,
+    dailyChallengeId: submission.dailyChallengeId,
+    evaluation,
+    crowdComparison: createCrowdComparison(catalog, stats),
+    totalValidSubmissions: stats.totalValidSubmissions,
+    submittedAt: submission.createdAt.toISOString(),
+    shareText: createShareText(
+      submission.scoreAwarded,
+      challenge.challengeDate,
+      challenge.locale
+    )
+  });
+}
+
+export function createServer(dependencies?: ServerDependencies) {
+  const deps = dependencies ?? createProductionDependencies();
+  const secret = deps.sessionSecret ?? DEVELOPMENT_SESSION_SECRET;
+  const now = deps.now ?? (() => new Date());
   const app = Fastify({ logger: process.env.NODE_ENV !== "test" });
 
-  void app.register(cors, { origin: true });
+  void app.register(cors, {
+    origin: process.env.WEB_ORIGIN ?? "http://localhost:3000",
+    credentials: true,
+    allowedHeaders: ["content-type", "x-player-token"],
+    exposedHeaders: ["x-player-token"]
+  });
+
+  app.addHook("onClose", async () => {
+    await deps.close?.();
+  });
+
+  async function resolvePlayer(
+    request: FastifyRequest,
+    reply: FastifyReply
+  ): Promise<{ playerId: string; identityHash: string }> {
+    const headerToken = request.headers["x-player-token"];
+    const token =
+      (typeof headerToken === "string" ? headerToken : null) ??
+      readCookie(request.headers.cookie, "outlier_player");
+    const isValid = token !== null && verifyPlayerToken(token, secret);
+    const playerToken = isValid ? token : createPlayerToken(secret);
+    const identityHash = createHash("sha256").update(playerToken).digest("hex");
+    const playerId = await deps.store.ensurePlayer(identityHash);
+
+    if (!isValid) {
+      reply.header("x-player-token", playerToken);
+      const secure = request.protocol === "https" ? "; Secure" : "";
+      reply.header(
+        "set-cookie",
+        `outlier_player=${encodeURIComponent(playerToken)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000${secure}`
+      );
+    }
+    return { playerId, identityHash };
+  }
+
+  async function loadCatalog(
+    challenge: DailyChallenge
+  ): Promise<ChallengeCatalogEntry[]> {
+    const key = `${CACHE_PREFIX}daily:${challenge.challengeDate}:${challenge.locale}:catalog`;
+    return deps.catalogCache.getOrLoad(key, () =>
+      deps.store.getCatalog(challenge.challengeId, challenge.locale)
+    );
+  }
 
   app.get("/health", async () => ({ status: "ok" }));
 
@@ -20,6 +328,118 @@ export function createServer() {
     }
 
     return { valid: true, data: result.data };
+  });
+
+  app.get("/daily", async (request, reply) => {
+    const query = DailyQuerySchema.safeParse(request.query);
+    if (!query.success) {
+      return reply.code(400).send({ error: "Invalid daily query" });
+    }
+    const challengeDate = getUtcDate(now());
+    const challenge = await deps.store.getOrCreateChallenge(
+      challengeDate,
+      query.data.locale
+    );
+    if (!challenge) {
+      return reply.code(503).send({ error: "No daily challenge is available" });
+    }
+    const { playerId } = await resolvePlayer(request, reply);
+    const stats = await deps.store.getStats(challenge.dailyChallengeId);
+    const existing = await deps.store.getSubmissionForChallenge(
+      playerId,
+      challenge.dailyChallengeId
+    );
+    const existingSubmission = existing
+      ? toSubmissionResult(
+          existing,
+          challenge,
+          await loadCatalog(challenge),
+          stats
+        )
+      : null;
+
+    return DailyChallengeResponseSchema.parse({
+      dailyChallengeId: challenge.dailyChallengeId,
+      challengeDate: challenge.challengeDate,
+      locale: challenge.locale,
+      prompt: challenge.prompt,
+      type: challenge.type,
+      totalValidSubmissions: stats.totalValidSubmissions,
+      existingSubmission
+    });
+  });
+
+  app.post("/daily/submit", async (request, reply) => {
+    const body = DailySubmitRequestSchema.safeParse(request.body);
+    if (!body.success) {
+      return reply.code(400).send({ error: "Invalid daily submission" });
+    }
+    const today = getUtcDate(now());
+    const challenge = await deps.store.getChallengeById(
+      body.data.dailyChallengeId
+    );
+    if (!challenge || challenge.challengeDate !== today) {
+      return reply.code(400).send({ error: "Daily challenge is not available" });
+    }
+    const { playerId, identityHash } = await resolvePlayer(request, reply);
+    let allowed: boolean;
+    try {
+      allowed = await deps.rateLimiter.consume(identityHash);
+    } catch (error) {
+      request.log.error({ err: error }, "Daily submission rate limiter failed");
+      return reply.code(503).send({ error: "Daily submissions are unavailable" });
+    }
+    if (!allowed) {
+      return reply.code(429).send({ error: "Daily submission limit reached" });
+    }
+
+    const catalog = await loadCatalog(challenge);
+    let submission =
+      (await deps.store.getSubmissionByRequest(playerId, body.data.requestId)) ??
+      (await deps.store.getSubmissionForChallenge(
+        playerId,
+        challenge.dailyChallengeId
+      ));
+    if (!submission) {
+      const stats = await deps.store.getStats(challenge.dailyChallengeId);
+      const evaluation = evaluateAnswer(
+        body.data.answer,
+        challenge.locale,
+        catalog,
+        {
+          totalValidSubmissions: stats.totalValidSubmissions,
+          submissionCounts: stats.submissionCounts
+        }
+      );
+      const newSubmission: NewDailySubmission = {
+        dailyChallengeId: challenge.dailyChallengeId,
+        playerId,
+        requestId: body.data.requestId,
+        rawText: evaluation.rawText,
+        normalizedText: evaluation.normalizedText,
+        canonicalAnswerId: evaluation.canonicalAnswerId,
+        valid: evaluation.valid,
+        matchType: evaluation.matchType,
+        estimatedProbability: evaluation.estimatedProbability,
+        scoreAwarded: evaluation.score,
+        tier: evaluation.tier
+      };
+      submission = await deps.store.saveSubmission(newSubmission);
+    }
+    const stats = await deps.store.getStats(submission.dailyChallengeId);
+    const submissionChallenge =
+      submission.dailyChallengeId === challenge.dailyChallengeId
+        ? challenge
+        : await deps.store.getChallengeById(submission.dailyChallengeId);
+    if (!submissionChallenge) {
+      throw new Error("Saved submission references a missing daily challenge");
+    }
+    return toSubmissionResult(
+      submission,
+      submissionChallenge,
+      await loadCatalog(submissionChallenge),
+      stats
+    );
   });
 
   const io = new Server(app.server, {
