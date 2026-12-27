@@ -164,13 +164,21 @@ describe("RoundSubmitSchema", () => {
       crowdComparison: [
         {
           displayName: "Switzerland",
+          canonicalAnswerId: "550e8400-e29b-41d4-a716-446655440013",
           estimatedProbability: 0.35,
-          tier: "COMMON" as const
+          tier: "COMMON" as const,
+          isPlayerAnswer: true
         }
       ],
       totalValidSubmissions: 12,
       submittedAt: "2025-01-02T03:04:05.000Z",
-      shareText: "I beat the crowd!"
+      shareText: "I beat the crowd!",
+      challengeNumber: 26,
+      playerStats: {
+        currentStreak: 1,
+        bestStreak: 3,
+        totalPlayed: 4
+      }
     };
 
     it("defaults daily queries to English and accepts Portuguese", () => {
@@ -210,6 +218,7 @@ describe("RoundSubmitSchema", () => {
       expect(
         CrowdAnswerStatSchema.safeParse({
           displayName: "Swiss",
+          canonicalAnswerId: "550e8400-e29b-41d4-a716-446655440013",
           estimatedProbability: 1.1,
           tier: "COMMON"
         }).success
@@ -226,6 +235,12 @@ describe("RoundSubmitSchema", () => {
           prompt: "Name a landlocked European country",
           type: "closed",
           totalValidSubmissions: 12,
+          challengeNumber: 26,
+          playerStats: {
+            currentStreak: 1,
+            bestStreak: 3,
+            totalPlayed: 4
+          },
           existingSubmission: validResult
         }).existingSubmission
       ).toEqual(validResult);
@@ -240,6 +255,12 @@ describe("RoundSubmitSchema", () => {
           prompt: "Prompt",
           type: "closed",
           totalValidSubmissions: 0,
+          challengeNumber: 26,
+          playerStats: {
+            currentStreak: 0,
+            bestStreak: 0,
+            totalPlayed: 0
+          },
           existingSubmission: null
         }).success
       ).toBe(false);

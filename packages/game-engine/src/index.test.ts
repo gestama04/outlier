@@ -346,9 +346,10 @@ describe("scoreAnswer", () => {
 
   it.each([
     [0.05, "OUTLIER"],
-    [0.1, "UNCOMMON"],
-    [0.249, "UNCOMMON"],
-    [0.25, "COMMON"]
+    [0.099, "OUTLIER"],
+    [0.10, "UNCOMMON"],
+    [0.149, "UNCOMMON"],
+    [0.15, "COMMON"]
   ] as const)("classifies probability %s as %s", (otherPriorMass, tier) => {
     const score = scoreAnswer({
       valid: true,

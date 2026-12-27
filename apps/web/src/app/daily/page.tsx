@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import {
@@ -13,313 +12,91 @@ import type {
   Locale,
   RarityTier
 } from "@outlier/contracts";
+import SiteHeader from "../../components/SiteHeader";
 
-const API_URL =
-  process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3001";
-const LOCALE_STORAGE_KEY = "outlier_locale";
-const PLAYER_STORAGE_KEY = "outlier_player_token";
-
-const copy = {
-  en: {
-    back: "Outlier",
-    daily: "Daily challenge",
-    goal: "Think of a valid answer under 10%",
-    loading: "Loading today's challenge…",
-    answerPlaceholder: "Your answer",
-    submit: "Lock in answer",
-    submitting: "Checking your answer…",
-    today: "Today's prompt",
-    count: "valid answers so far",
-    retry: "Try again",
-    rateLimit: "That's a lot of guesses. Please wait a minute before trying again.",
-    common: "COMMON",
-    uncommon: "UNCOMMON",
-    outlier: "OUTLIER",
-    invalid: "INVALID",
-    estimate: "Estimated crowd share",
-    score: "Score",
-    matched: "Matched answer",
-    noMatch: "No catalog match",
-    crowd: "The crowd",
-    noCrowd: "Be the first to add an answer to the crowd.",
-    copyResult: "Copy Result",
-    copied: "Copied!",
-    copyError: "Could not copy the result.",
-    dailyPlayed: "You've already played today's challenge.",
-    error: "We couldn't load today's challenge. Check your connection and try again.",
-    coming: "More game modes coming soon"
-  },
-  pt: {
-    back: "Outlier",
-    daily: "Desafio diário",
-    goal: "Pensa numa resposta válida abaixo de 10%",
-    loading: "A carregar o desafio de hoje…",
-    answerPlaceholder: "A tua resposta",
-    submit: "Confirmar resposta",
-    submitting: "A verificar a tua resposta…",
-    today: "Pergunta de hoje",
-    count: "respostas válidas até agora",
-    retry: "Tentar novamente",
-    rateLimit: "Muitas tentativas. Espera um minuto antes de tentar novamente.",
-    common: "COMUM",
-    uncommon: "INVULGAR",
-    outlier: "FORA DA CURVA",
-    invalid: "INVÁLIDA",
-    estimate: "Estimativa da multidão",
-    score: "Pontuação",
-    matched: "Resposta encontrada",
-    noMatch: "Sem correspondência no catálogo",
-    crowd: "A multidão",
-    noCrowd: "Sê a primeira pessoa a adicionar uma resposta à multidão.",
-    copyResult: "Copiar resultado",
-    copied: "Copiado!",
-    copyError: "Não foi possível copiar o resultado.",
-    dailyPlayed: "Já jogaste o desafio de hoje.",
-    error: "Não foi possível carregar o desafio de hoje. Verifica a ligação e tenta novamente.",
-    coming: "Em breve, mais modos de jogo"
-  }
-} satisfies Record<Locale, Record<string, string>>;
-
-const tierLabels: Record<Locale, Record<RarityTier, string>> = {
-  en: {
-    OUTLIER: copy.en.outlier,
-    UNCOMMON: copy.en.uncommon,
-    COMMON: copy.en.common,
-    INVALID: copy.en.invalid
-  },
-  pt: {
-    OUTLIER: copy.pt.outlier,
-    UNCOMMON: copy.pt.uncommon,
-    COMMON: copy.pt.common,
-    INVALID: copy.pt.invalid
-  }
-};
+const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3001";
+const LOCALE_KEY = "outlier_locale";
+const PLAYER_KEY = "outlier_player_token";
 
 function readLocale(): Locale {
-  const queryLocale = new URLSearchParams(window.location.search).get("locale");
-  if (queryLocale === "pt" || queryLocale === "en") {
-    return queryLocale;
-  }
-  const savedLocale = window.localStorage.getItem(LOCALE_STORAGE_KEY);
-  return savedLocale === "pt" ? "pt" : "en";
+  const fromUrl = new URLSearchParams(window.location.search).get("locale");
+  if (fromUrl !== null) return fromUrl === "pt" ? "pt" : "en";
+  return window.localStorage.getItem(LOCALE_KEY) === "pt" ? "pt" : "en";
 }
 
-function errorMessage(response: Response, locale: Locale): string {
-  if (response.status === 429) {
-    return copy[locale].rateLimit;
-  }
-  return copy[locale].error;
-}
-
-function TierBadge({ tier, locale }: { tier: RarityTier; locale: Locale }) {
-  const color = {
-    OUTLIER: "border-emerald-400/40 bg-emerald-400/10 text-emerald-300",
-    UNCOMMON: "border-cyan-400/40 bg-cyan-400/10 text-cyan-300",
-    COMMON: "border-amber-400/40 bg-amber-400/10 text-amber-300",
-    INVALID: "border-rose-400/40 bg-rose-400/10 text-rose-300"
-  }[tier];
-
-  return (
-    <span
-      className={`inline-flex rounded-full border px-3 py-1 text-xs font-bold tracking-[0.16em] ${color}`}
-    >
-      {tierLabels[locale][tier]}
-    </span>
-  );
-}
-
-function ResultCard({
-  result,
-  locale
-}: {
-  result: DailySubmissionResult;
-  locale: Locale;
-}) {
-  const text = copy[locale];
-  const [copied, setCopied] = useState(false);
-  const [copyFailed, setCopyFailed] = useState(false);
-  const percentage = result.evaluation.estimatedProbability * 100;
-
-  async function copyResult() {
-    try {
-      await navigator.clipboard.writeText(result.shareText);
-      setCopied(true);
-      setCopyFailed(false);
-      window.setTimeout(() => setCopied(false), 1800);
-    } catch {
-      setCopyFailed(true);
-    }
-  }
-
-  return (
-    <section
-      aria-live="polite"
-      className="mt-6 w-full rounded-2xl border border-white/10 bg-white/[0.04] p-5 sm:p-7"
-    >
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <TierBadge tier={result.evaluation.tier} locale={locale} />
-        <p className="text-sm text-white/45">
-          {result.totalValidSubmissions} {text.count}
-        </p>
-      </div>
-      <div className="mt-6 grid gap-4 sm:grid-cols-2">
-        <div className="rounded-xl bg-black/20 p-4">
-          <p className="text-xs uppercase tracking-widest text-white/45">
-            {text.estimate}
-          </p>
-          <p className="mt-2 text-3xl font-bold">
-            {percentage.toFixed(1)}%
-          </p>
-        </div>
-        <div className="rounded-xl bg-black/20 p-4">
-          <p className="text-xs uppercase tracking-widest text-white/45">
-            {text.score}
-          </p>
-          <p className="mt-2 text-3xl font-bold">
-            {result.evaluation.score} <span className="text-white/35">/ 100</span>
-          </p>
-        </div>
-      </div>
-      <div className="mt-5">
-        <p className="text-xs uppercase tracking-widest text-white/45">
-          {text.matched}
-        </p>
-        <p className="mt-1 font-medium">
-          {result.evaluation.displayName ?? text.noMatch}
-        </p>
-      </div>
-      <div className="mt-6">
-        <h2 className="text-sm font-semibold text-white/80">{text.crowd}</h2>
-        {result.crowdComparison.length > 0 ? (
-          <ul className="mt-3 space-y-3">
-            {result.crowdComparison.map((stat) => (
-              <li key={stat.displayName}>
-                <div className="mb-1 flex items-center justify-between gap-3 text-sm">
-                  <span className="truncate text-white/75">{stat.displayName}</span>
-                  <span className="shrink-0 text-white/45">
-                    {(stat.estimatedProbability * 100).toFixed(1)}%
-                  </span>
-                </div>
-                <div className="h-2 overflow-hidden rounded-full bg-white/10">
-                  <div
-                    className="h-full rounded-full bg-violet-400"
-                    style={{
-                      width: `${Math.max(3, stat.estimatedProbability * 100)}%`
-                    }}
-                  />
-                </div>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="mt-2 text-sm text-white/45">{text.noCrowd}</p>
-        )}
-      </div>
-      <button
-        className="mt-6 w-full rounded-xl bg-violet-500 px-5 py-3 font-semibold transition hover:bg-violet-400"
-        onClick={copyResult}
-        type="button"
-      >
-        {copied ? text.copied : text.copyResult}
-      </button>
-      {copyFailed && (
-        <p className="mt-2 text-sm text-rose-300" role="alert">
-          {text.copyError}
-        </p>
-      )}
-    </section>
-  );
+function countdownText(locale: Locale) {
+  const now = new Date();
+  const next = new Date(now);
+  next.setUTCHours(24, 0, 0, 0);
+  const seconds = Math.max(0, Math.floor((next.getTime() - now.getTime()) / 1000));
+  const hh = String(Math.floor(seconds / 3600)).padStart(2, "0");
+  const mm = String(Math.floor((seconds % 3600) / 60)).padStart(2, "0");
+  const ss = String(seconds % 60).padStart(2, "0");
+  return `${locale === "pt" ? "Próximo desafio em" : "Next daily challenge in"} ${hh}:${mm}:${ss}`;
 }
 
 export default function DailyPage() {
   const [locale, setLocale] = useState<Locale>("en");
   const [localeReady, setLocaleReady] = useState(false);
-  const [challenge, setChallenge] = useState<DailyChallengeResponse | null>(
-    null
-  );
-  const [answer, setAnswer] = useState("");
+  const [challenge, setChallenge] = useState<DailyChallengeResponse | null>(null);
   const [result, setResult] = useState<DailySubmissionResult | null>(null);
+  const [answer, setAnswer] = useState("");
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
-  const [retryCount, setRetryCount] = useState(0);
-  const text = copy[locale];
+  const [copied, setCopied] = useState(false);
+  const [nowTick, setNowTick] = useState(0);
+  const pt = locale === "pt";
 
   useEffect(() => {
-    const preferredLocale = readLocale();
-    window.localStorage.setItem(LOCALE_STORAGE_KEY, preferredLocale);
-    setLocale(preferredLocale);
+    const timer = window.setInterval(() => setNowTick((value) => value + 1), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    const preferred = readLocale();
+    setLocale(preferred);
+    document.documentElement.lang = preferred;
+    window.localStorage.setItem(LOCALE_KEY, preferred);
     setLocaleReady(true);
   }, []);
 
   useEffect(() => {
-    if (!localeReady) {
-      return;
-    }
+    if (!localeReady) return;
+    document.documentElement.lang = locale;
     const controller = new AbortController();
-    let active = true;
     setLoading(true);
     setError("");
-    setChallenge(null);
-    setResult(null);
-    const playerToken = window.localStorage.getItem(PLAYER_STORAGE_KEY);
+    const token = window.localStorage.getItem(PLAYER_KEY);
     const headers = new Headers();
-    if (playerToken) {
-      headers.set("x-player-token", playerToken);
-    }
-    void fetch(`${API_URL}/daily?locale=${locale}`, {
-      headers,
-      credentials: "include",
-      signal: controller.signal
-    })
+    if (token) headers.set("x-player-token", token);
+    fetch(`${API_URL}/daily?locale=${locale}`, { headers, credentials: "include", signal: controller.signal })
       .then(async (response) => {
-        if (!response.ok) {
-          throw new Error(errorMessage(response, locale));
-        }
-        const issuedToken = response.headers.get("x-player-token");
-        if (issuedToken) {
-          window.localStorage.setItem(PLAYER_STORAGE_KEY, issuedToken);
-        }
-        const dailyChallenge = DailyChallengeResponseSchema.parse(
-          await response.json()
-        );
-        setChallenge(dailyChallenge);
-        setResult(dailyChallenge.existingSubmission);
+        if (!response.ok) throw new Error(pt ? "Não foi possível carregar o desafio." : "Could not load today's challenge.");
+        const issued = response.headers.get("x-player-token");
+        if (issued) window.localStorage.setItem(PLAYER_KEY, issued);
+        const parsed = DailyChallengeResponseSchema.parse(await response.json());
+        setChallenge(parsed);
+        setResult(parsed.existingSubmission);
       })
-      .catch((cause: unknown) => {
-        if (
-          !active ||
-          (cause instanceof DOMException && cause.name === "AbortError")
-        ) {
-          return;
+      .catch((cause) => {
+        if (!(cause instanceof DOMException && cause.name === "AbortError")) {
+          setError(cause instanceof Error ? cause.message : "");
         }
-        setError(cause instanceof Error ? cause.message : text.error);
       })
-      .finally(() => {
-        if (active) {
-          setLoading(false);
-        }
-      });
+      .finally(() => setLoading(false));
+    return () => controller.abort();
+  }, [locale, localeReady, pt]);
 
-    return () => {
-      active = false;
-      controller.abort();
-    };
-  }, [locale, localeReady, retryCount, text.error]);
-
-  async function submitAnswer(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!challenge || submitting || result) {
-      return;
-    }
+    if (!challenge || result || submitting) return;
     setSubmitting(true);
     setError("");
-    const playerToken = window.localStorage.getItem(PLAYER_STORAGE_KEY);
-    const headers = new Headers({ "content-type": "application/json" });
-    if (playerToken) {
-      headers.set("x-player-token", playerToken);
-    }
     try {
+      const token = window.localStorage.getItem(PLAYER_KEY);
+      const headers = new Headers({ "content-type": "application/json" });
+      if (token) headers.set("x-player-token", token);
       const response = await fetch(`${API_URL}/daily/submit`, {
         method: "POST",
         headers,
@@ -330,135 +107,147 @@ export default function DailyPage() {
           requestId: crypto.randomUUID()
         })
       });
-      if (!response.ok) {
-        throw new Error(errorMessage(response, locale));
-      }
-      const issuedToken = response.headers.get("x-player-token");
-      if (issuedToken) {
-        window.localStorage.setItem(PLAYER_STORAGE_KEY, issuedToken);
-      }
-      const submission = DailySubmissionResultSchema.parse(
-        await response.json()
-      );
-      setChallenge((current) =>
-        current
-          ? {
-              ...current,
-              totalValidSubmissions: submission.totalValidSubmissions
-            }
-          : current
-      );
-      setResult(submission);
+      if (!response.ok) throw new Error(response.status === 429
+        ? (pt ? "Muitas tentativas. Espera um minuto." : "Too many attempts. Please wait a minute.")
+        : (pt ? "Não foi possível verificar a resposta." : "Could not check your answer."));
+      const issued = response.headers.get("x-player-token");
+      if (issued) window.localStorage.setItem(PLAYER_KEY, issued);
+      const parsed = DailySubmissionResultSchema.parse(await response.json());
+      setResult(parsed);
+      setChallenge((current) => current ? { ...current, totalValidSubmissions: parsed.totalValidSubmissions, playerStats: parsed.playerStats } : current);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : text.error);
+      setError(cause instanceof Error ? cause.message : "");
     } finally {
       setSubmitting(false);
     }
   }
 
-  function switchLocale() {
-    const nextLocale = locale === "en" ? "pt" : "en";
-    window.localStorage.setItem(LOCALE_STORAGE_KEY, nextLocale);
-    const url = new URL(window.location.href);
-    url.searchParams.set("locale", nextLocale);
-    window.history.replaceState(null, "", url);
-    setLocale(nextLocale);
+  async function copyResult() {
+    if (!result) return;
+    await navigator.clipboard.writeText(result.shareText);
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 1800);
   }
 
-  return (
-    <main className="min-h-screen px-4 py-6 sm:px-6 sm:py-10">
-      <div className="mx-auto w-full max-w-2xl">
-        <header className="flex items-center justify-between">
-          <Link
-            className="text-sm font-semibold text-white/65 transition hover:text-white"
-            href="/"
-          >
-            ← {text.back}
-          </Link>
-          <button
-            className="rounded-full border border-white/20 px-4 py-2 text-sm text-white/70 transition hover:border-white/50 hover:text-white"
-            onClick={switchLocale}
-            type="button"
-            aria-label={`Switch language. Current language: ${locale.toUpperCase()}`}
-          >
-            {locale.toUpperCase()}
-          </button>
-        </header>
+  const tierCopy: Record<RarityTier, { label: string; verdict: string }> = pt
+    ? {
+        OUTLIER: { label: "OUTLIER", verdict: "Brilhante — superaste a margem dos 10%!" },
+        UNCOMMON: { label: "INVULGAR", verdict: "Boa escolha, apenas fora do território Outlier." },
+        COMMON: { label: "COMUM", verdict: "Escolha popular — a multidão pensou nisso também." },
+        INVALID: { label: "INVÁLIDA", verdict: "Não reconhecida para este desafio." }
+      }
+    : {
+        OUTLIER: { label: "OUTLIER", verdict: "Brilliant — you beat the 10% mark!" },
+        UNCOMMON: { label: "UNCOMMON", verdict: "Solid pick, just outside Outlier territory." },
+        COMMON: { label: "COMMON", verdict: "Popular pick — the crowd thought of this too." },
+        INVALID: { label: "INVALID", verdict: "Not recognized for this challenge." }
+      };
 
-        <section className="mt-10 text-center sm:mt-14">
-          <p className="text-xs font-semibold uppercase tracking-[0.3em] text-violet-300">
-            {text.daily}
-          </p>
-          <h1 className="mt-3 text-3xl font-bold tracking-tight sm:text-5xl">
-            {text.goal}
-          </h1>
-        </section>
+  const playerRow = result?.crowdComparison.find((row) => row.isPlayerAnswer);
+
+  return (
+    <main className="min-h-screen">
+      <SiteHeader locale={locale} />
+      <div className="mx-auto w-full max-w-xl px-4 pb-16 sm:px-6">
+        {challenge && (
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex gap-2">
+              <span className="surface rounded-full px-3 py-1.5 font-mono text-xs">#{challenge.challengeNumber} · {challenge.challengeDate}</span>
+              {(challenge.playerStats.currentStreak > 0) && (
+                <span className="surface rounded-full px-3 py-1.5 text-xs font-bold">🔥 {challenge.playerStats.currentStreak} {pt ? "dia" : "day"}</span>
+              )}
+            </div>
+            <span className="text-xs" style={{ color: "var(--muted)" }}>
+              {challenge.totalValidSubmissions} {pt
+                ? challenge.totalValidSubmissions === 1 ? "resposta válida" : "respostas válidas"
+                : challenge.totalValidSubmissions === 1 ? "valid answer" : "valid answers"}
+            </span>
+          </div>
+        )}
 
         {loading ? (
-          <p className="mt-12 text-center text-white/55" role="status">
-            {text.loading}
-          </p>
+          <p className="mt-16 text-center" style={{ color: "var(--muted)" }} role="status">{pt ? "A carregar…" : "Loading…"}</p>
         ) : error && !challenge ? (
-          <div className="mt-10 rounded-2xl border border-rose-400/20 bg-rose-400/5 p-5 text-center">
-            <p className="text-rose-200" role="alert">{error}</p>
-            <button
-              className="mt-4 rounded-lg border border-white/20 px-4 py-2 text-sm hover:border-white/50"
-              onClick={() => setRetryCount((current) => current + 1)}
-              type="button"
-            >
-              {text.retry}
-            </button>
-          </div>
+          <div className="surface mt-10 rounded-2xl p-5 text-center" role="alert">{error}</div>
         ) : challenge ? (
-          <section className="mt-8 rounded-2xl border border-white/10 bg-white/[0.03] p-5 sm:mt-10 sm:p-8">
-            <p className="text-xs uppercase tracking-widest text-white/45">
-              {text.today}
-            </p>
-            <h2 className="mt-2 text-2xl font-semibold sm:text-3xl">
-              {challenge.prompt}
-            </h2>
-            <p className="mt-3 text-sm text-white/45">
-              {challenge.totalValidSubmissions} {text.count}
-            </p>
+          <section className="surface mt-5 rounded-2xl p-5 sm:p-8">
+            <p className="text-[11px] font-bold tracking-[0.18em]" style={{ color: "var(--accent)" }}>{pt ? "SUPERA A MULTIDÃO · < 10%" : "BEAT THE CROWD · < 10%"}</p>
+            <h1 className="font-display mt-3 text-3xl font-bold leading-tight tracking-tight sm:text-4xl">{challenge.prompt}</h1>
 
-            {result ? (
-              <>
-                <p className="mt-5 text-sm text-white/55">{text.dailyPlayed}</p>
-                <ResultCard result={result} locale={locale} />
-              </>
-            ) : (
-              <form className="mt-7" onSubmit={submitAnswer}>
-                <label className="sr-only" htmlFor="daily-answer">
-                  {text.answerPlaceholder}
-                </label>
-                <input
-                  autoComplete="off"
-                  className="w-full rounded-xl border border-white/15 bg-black/25 px-4 py-4 text-base text-white outline-none transition placeholder:text-white/35 focus:border-violet-400"
-                  disabled={submitting}
-                  id="daily-answer"
-                  maxLength={100}
-                  onChange={(event) => setAnswer(event.target.value)}
-                  placeholder={text.answerPlaceholder}
-                  required
-                  value={answer}
-                />
-                <button
-                  className="mt-3 w-full rounded-xl bg-violet-500 px-5 py-4 font-semibold transition hover:bg-violet-400 disabled:cursor-wait disabled:opacity-60"
-                  disabled={submitting || answer.trim().length === 0}
-                  type="submit"
-                >
-                  {submitting ? text.submitting : text.submit}
+            {!result ? (
+              <form className="mt-7" onSubmit={submit}>
+                <div className="relative">
+                  <input
+                    autoFocus
+                    autoComplete="off"
+                    maxLength={100}
+                    value={answer}
+                    onChange={(event) => setAnswer(event.target.value)}
+                    placeholder={pt ? "A tua resposta" : "Your answer"}
+                    className="focus-ring w-full rounded-xl border bg-transparent px-4 py-4 pr-16 outline-none"
+                    style={{ borderColor: "var(--border)", color: "var(--ink)" }}
+                  />
+                  <span className="font-mono absolute right-4 top-1/2 -translate-y-1/2 text-xs" style={{ color: "var(--muted)" }}>{answer.length}/100</span>
+                </div>
+                {error && <p className="mt-3 text-sm" style={{ color: "var(--invalid-fg)" }} role="alert">{error}</p>}
+                <button type="submit" disabled={submitting || !answer.trim()} className="primary-button focus-ring mt-3 w-full rounded-xl px-5 py-4 text-sm font-bold disabled:cursor-wait disabled:opacity-50">
+                  {submitting ? (pt ? "A verificar…" : "Checking…") : (pt ? "Confirmar resposta" : "Lock in answer")}
                 </button>
               </form>
-            )}
-            {error && challenge && !result && (
-              <p className="mt-4 text-sm text-rose-300" role="alert">
-                {error}
-              </p>
+            ) : (
+              <div className="mt-7" aria-live="polite">
+                <div className="rounded-xl p-5" style={{ background: `var(--${result.evaluation.tier === "OUTLIER" ? "outlier" : result.evaluation.tier === "UNCOMMON" ? "uncommon" : result.evaluation.tier === "COMMON" ? "common" : "invalid"}-bg)` }}>
+                  <span className="text-xs font-bold tracking-[0.16em]" style={{ color: `var(--${result.evaluation.tier === "OUTLIER" ? "outlier" : result.evaluation.tier === "UNCOMMON" ? "uncommon" : result.evaluation.tier === "COMMON" ? "common" : "invalid"}-fg)` }}>
+                    {tierCopy[result.evaluation.tier].label}
+                  </span>
+                  <p className="font-display mt-2 text-xl font-bold tracking-tight">{tierCopy[result.evaluation.tier].verdict}</p>
+                </div>
+                <div className="mt-4 grid grid-cols-2 gap-3">
+                  <div className="rounded-xl border p-4" style={{ borderColor: "var(--border)" }}>
+                    <p className="text-[11px] font-bold uppercase" style={{ color: "var(--muted)" }}>{pt ? "Multidão" : "Crowd Share"}</p>
+                    <p className="font-mono mt-2 text-3xl">{(result.evaluation.estimatedProbability * 100).toFixed(1)}%</p>
+                  </div>
+                  <div className="rounded-xl border p-4" style={{ borderColor: "var(--border)" }}>
+                    <p className="text-[11px] font-bold uppercase" style={{ color: "var(--muted)" }}>{pt ? "Pontuação" : "Score"}</p>
+                    <p className="font-mono mt-2 text-3xl">{result.evaluation.score}<span className="text-base" style={{ color: "var(--muted)" }}> / 100</span></p>
+                  </div>
+                </div>
+                <p className="mt-4 text-sm" style={{ color: "var(--ink-secondary)" }}>
+                  {pt ? "Escreveste " : "You wrote "}<strong>“{result.evaluation.rawText}”</strong>
+                  {result.evaluation.displayName && result.evaluation.displayName !== result.evaluation.rawText && <> → <strong>{result.evaluation.displayName}</strong></>}
+                </p>
+                <div className="mt-6">
+                  <h2 className="text-sm font-bold">{pt ? "A multidão" : "The Crowd"}</h2>
+                  <ul className="mt-3 space-y-3">
+                    {result.crowdComparison.map((row) => (
+                      <li key={row.canonicalAnswerId}>
+                        <div className="mb-1 flex items-center justify-between text-sm">
+                          <span className="truncate font-bold">{row.displayName}{row.isPlayerAnswer && <span className="ml-2 rounded-full px-2 py-0.5 text-[9px]" style={{ background: "var(--accent-soft)", color: "var(--accent)" }}>{pt ? "TU" : "YOU"}</span>}</span>
+                          <span className="font-mono">{(row.estimatedProbability * 100).toFixed(1)}%</span>
+                        </div>
+                        <div className="h-2 overflow-hidden rounded-full" style={{ background: "var(--border)" }}>
+                          <div className="h-full rounded-full" style={{ width: `${Math.max(3, row.estimatedProbability * 100)}%`, background: `var(--${row.tier.toLowerCase()}-fg)` }} />
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                  {!playerRow && result.evaluation.displayName && (
+                    <p className="mt-4 border-t pt-3 text-sm" style={{ borderColor: "var(--border)" }}>
+                      {pt ? "A tua resposta" : "Your answer"}: <strong>{result.evaluation.displayName}</strong> · <span className="font-mono">{(result.evaluation.estimatedProbability * 100).toFixed(1)}%</span>
+                    </p>
+                  )}
+                </div>
+                <div className="mt-6 border-t pt-5" style={{ borderColor: "var(--border)" }}>
+                  <p className="font-mono whitespace-pre-line rounded-lg border px-3 py-3 text-xs leading-5" style={{ borderColor: "var(--border)", color: "var(--ink-secondary)" }}>{result.shareText}</p>
+                  <button type="button" onClick={copyResult} className="primary-button focus-ring mt-3 w-full rounded-xl px-5 py-3 text-sm font-bold">
+                    {copied ? (pt ? "Copiado!" : "Copied!") : (pt ? "Copiar resultado" : "Copy Result")}
+                  </button>
+                  <p className="font-mono mt-4 text-center text-xs" style={{ color: "var(--muted)" }}>{countdownText(locale)}<span className="hidden">{nowTick}</span></p>
+                </div>
+              </div>
             )}
           </section>
         ) : null}
-        <p className="mt-8 text-center text-xs text-white/30">{text.coming}</p>
       </div>
     </main>
   );

@@ -11,16 +11,23 @@ import {
   varchar
 } from "drizzle-orm/pg-core";
 
-export const challenges = pgTable("challenges", {
-  id: uuid("id").defaultRandom().primaryKey(),
-  prompt: text("prompt").notNull(),
-  locale: varchar("locale", { length: 10 }).notNull(),
-  type: varchar("type", { length: 20 }).notNull().default("closed"),
-  active: boolean("active").notNull().default(true),
-  createdAt: timestamp("created_at", { withTimezone: true })
-    .defaultNow()
-    .notNull()
-});
+export const challenges = pgTable(
+  "challenges",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    slug: varchar("slug", { length: 80 }),
+    prompt: text("prompt").notNull(),
+    locale: varchar("locale", { length: 10 }).notNull(),
+    type: varchar("type", { length: 20 }).notNull().default("closed"),
+    active: boolean("active").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull()
+  },
+  (table) => [
+    uniqueIndex("challenges_slug_locale_unique").on(table.slug, table.locale)
+  ]
+);
 
 export const canonicalAnswers = pgTable("canonical_answers", {
   id: uuid("id").defaultRandom().primaryKey(),

@@ -59,8 +59,16 @@ export const AnswerEvaluationSchema = z.object({
 
 export const CrowdAnswerStatSchema = z.object({
   displayName: z.string(),
+  canonicalAnswerId: z.string().uuid(),
   estimatedProbability: z.number().min(0).max(1),
-  tier: RarityTierSchema
+  tier: RarityTierSchema,
+  isPlayerAnswer: z.boolean().optional()
+});
+
+export const PlayerDailyStatsSchema = z.object({
+  currentStreak: z.number().int().nonnegative(),
+  bestStreak: z.number().int().nonnegative(),
+  totalPlayed: z.number().int().nonnegative()
 });
 
 export const DailySubmissionResultSchema = z.object({
@@ -70,7 +78,9 @@ export const DailySubmissionResultSchema = z.object({
   crowdComparison: z.array(CrowdAnswerStatSchema),
   totalValidSubmissions: z.number().int().nonnegative(),
   submittedAt: z.string().datetime(),
-  shareText: z.string()
+  shareText: z.string(),
+  challengeNumber: z.number().int().positive(),
+  playerStats: PlayerDailyStatsSchema
 });
 
 export const DailyChallengeResponseSchema = z.object({
@@ -80,6 +90,8 @@ export const DailyChallengeResponseSchema = z.object({
   prompt: z.string(),
   type: ChallengeTypeSchema,
   totalValidSubmissions: z.number().int().nonnegative(),
+  challengeNumber: z.number().int().positive(),
+  playerStats: PlayerDailyStatsSchema,
   existingSubmission: DailySubmissionResultSchema.nullable()
 });
 
@@ -93,5 +105,6 @@ export type DailyQuery = z.infer<typeof DailyQuerySchema>;
 export type DailySubmitRequest = z.infer<typeof DailySubmitRequestSchema>;
 export type AnswerEvaluation = z.infer<typeof AnswerEvaluationSchema>;
 export type CrowdAnswerStat = z.infer<typeof CrowdAnswerStatSchema>;
+export type PlayerDailyStats = z.infer<typeof PlayerDailyStatsSchema>;
 export type DailySubmissionResult = z.infer<typeof DailySubmissionResultSchema>;
 export type DailyChallengeResponse = z.infer<typeof DailyChallengeResponseSchema>;

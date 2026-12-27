@@ -45,6 +45,12 @@ export interface SubmissionStats {
   submissionCounts: Readonly<Record<string, number>>;
 }
 
+export interface PlayerDailyStats {
+  currentStreak: number;
+  bestStreak: number;
+  totalPlayed: number;
+}
+
 export interface NewDailySubmission {
   dailyChallengeId: string;
   playerId: string;
@@ -73,6 +79,7 @@ export interface DailyStore {
     dailyChallengeId: string
   ): Promise<StoredDailySubmission | null>;
   getStats(dailyChallengeId: string): Promise<SubmissionStats>;
+  getPlayerStats(playerId: string, today: string): Promise<PlayerDailyStats>;
   saveSubmission(value: NewDailySubmission): Promise<StoredDailySubmission>;
   close?(): Promise<void>;
 }
@@ -156,25 +163,55 @@ export function createPostgresDailyStore(databaseUrl: string): DailyStore {
       }
 
       const candidates = await db
-        .select({ id: challenges.id })
+        .select({ id: challenges.id, slug: challenges.slug })
         .from(challenges)
         .where(
-          and(eq(challenges.locale, locale), eq(challenges.active, true))
+          and(eq(challenges.active, true))
         )
-        .orderBy(asc(challenges.id));
+        .orderBy(asc(challenges.slug));
       if (candidates.length === 0) {
         return null;
       }
-      const hash = createHash("sha256").update(`${date}:${locale}`).digest();
+      const slugs = [
+        ...new Map(
+          candidates
+            .filter((candidate) => candidate.slug !== null)
+            .map((candidate) => [candidate.slug!, candidate])
+        ).keys()
+      ].sort();
+      if (slugs.length === 0) {
+        return null;
+      }
+      const hash = createHash("sha256").update(date).digest();
       const selected =
-        candidates[hash.readUInt32BE(0) % candidates.length]!;
+        slugs[hash.readUInt32BE(0) % slugs.length]!;
+      const localized = candidates.find(
+        (candidate) => candidate.slug === selected
+      );
+      if (!localized) {
+        return null;
+      }
+      const [selectedChallenge] = await db
+        .select({ id: challenges.id })
+        .from(challenges)
+        .where(
+          and(
+            eq(challenges.slug, selected),
+            eq(challenges.locale, locale),
+            eq(challenges.active, true)
+          )
+        )
+        .limit(1);
+      if (!selectedChallenge) {
+        return null;
+      }
       await db
         .insert(dailyChallenges)
         .values({
           id: randomUUID(),
           challengeDate: date,
           locale,
-          challengeId: selected.id
+          challengeId: selectedChallenge.id
         })
         .onConflictDoNothing({
           target: [dailyChallenges.challengeDate, dailyChallenges.locale]
@@ -276,6 +313,60 @@ export function createPostgresDailyStore(databaseUrl: string): DailyStore {
         }
       }
       return { totalValidSubmissions, submissionCounts };
+    },
+
+    async getPlayerStats(playerId, today) {
+      const rows = await db
+        .select({ challengeDate: dailyChallenges.challengeDate })
+        .from(dailySubmissions)
+        .innerJoin(
+          dailyChallenges,
+          eq(dailySubmissions.dailyChallengeId, dailyChallenges.id)
+        )
+        .where(eq(dailySubmissions.playerId, playerId));
+      const uniqueDates = [
+        ...new Set(rows.map((row) => row.challengeDate))
+      ].sort();
+      const totalPlayed = uniqueDates.length;
+      if (totalPlayed === 0) {
+        return { currentStreak: 0, bestStreak: 0, totalPlayed: 0 };
+      }
+      let bestStreak = 0;
+      let run = 0;
+      let previous: string | null = null;
+      for (const date of uniqueDates) {
+        if (previous) {
+          const gap =
+            (Date.parse(`${date}T00:00:00Z`) -
+              Date.parse(`${previous}T00:00:00Z`)) /
+            86_400_000;
+          run = gap === 1 ? run + 1 : 1;
+        } else {
+          run = 1;
+        }
+        bestStreak = Math.max(bestStreak, run);
+        previous = date;
+      }
+      const todayTime = Date.parse(`${today}T00:00:00Z`);
+      const latest = uniqueDates[uniqueDates.length - 1]!;
+      const latestGap =
+        (todayTime - Date.parse(`${latest}T00:00:00Z`)) / 86_400_000;
+      let currentStreak = 0;
+      if (latestGap === 0 || latestGap === 1) {
+        currentStreak = 1;
+        for (let index = uniqueDates.length - 2; index >= 0; index -= 1) {
+          const gap =
+            (Date.parse(`${uniqueDates[index + 1]}T00:00:00Z`) -
+              Date.parse(`${uniqueDates[index]}T00:00:00Z`)) /
+            86_400_000;
+          if (gap === 1) {
+            currentStreak += 1;
+          } else {
+            break;
+          }
+        }
+      }
+      return { currentStreak, bestStreak, totalPlayed };
     },
 
     async saveSubmission(value) {

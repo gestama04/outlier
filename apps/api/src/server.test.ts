@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Locale } from "@outlier/contracts";
 import type { ChallengeCatalogEntry } from "@outlier/game-engine";
@@ -27,7 +27,7 @@ const catalog: ChallengeCatalogEntry[] = [
     displayName: "Middle answer",
     aliases: [],
     valid: true,
-    priorWeight: 20
+    priorWeight: 10
   },
   {
     canonicalAnswerId: "550e8400-e29b-41d4-a716-446655440022",
@@ -50,6 +50,26 @@ class MemoryDailyStore implements DailyStore {
   private readonly submissions: StoredDailySubmission[] = [];
   private readonly challenges = new Map<string, DailyChallenge>();
 
+  seedPlayDate(playerId: string, date: string) {
+    const existing = this.submissions.find((submission) => submission.playerId === playerId);
+    const base = existing ?? {
+      id: randomUUID(),
+      dailyChallengeId: dailyId,
+      playerId,
+      requestId: randomUUID(),
+      rawText: "Rare answer",
+      normalizedText: "rare answer",
+      canonicalAnswerId: "550e8400-e29b-41d4-a716-446655440022",
+      valid: true,
+      matchType: "exact" as const,
+      estimatedProbability: 0.05,
+      scoreAwarded: 70,
+      tier: "OUTLIER" as const,
+      createdAt: new Date(`${date}T12:00:00.000Z`)
+    };
+    this.submissions.push({ ...base, id: randomUUID(), createdAt: new Date(`${date}T12:00:00.000Z`) });
+  }
+
   async ensurePlayer(tokenHash: string): Promise<string> {
     let playerId = this.players.get(tokenHash);
     if (!playerId) {
@@ -68,7 +88,7 @@ class MemoryDailyStore implements DailyStore {
         challengeDate: date,
         locale,
         challengeId,
-        prompt: locale === "pt" ? "Nomeia uma resposta" : "Name an answer",
+        prompt: "Name an answer",
         type: "closed"
       };
       this.challenges.set(key, challenge);
@@ -123,6 +143,56 @@ class MemoryDailyStore implements DailyStore {
         0
       ),
       submissionCounts: counts
+    };
+  }
+
+  async getPlayerStats(playerId: string, today: string) {
+    const dates = [
+      ...new Set(
+        this.submissions
+          .filter((submission) => submission.playerId === playerId)
+          .map((submission) => submission.createdAt.toISOString().slice(0, 10))
+      )
+    ].sort();
+    let currentStreak = 0;
+    let bestStreak = 0;
+    let run = 0;
+    let previous: string | null = null;
+    for (const date of dates) {
+      if (previous) {
+        const gap =
+          (Date.parse(`${date}T00:00:00Z`) -
+            Date.parse(`${previous}T00:00:00Z`)) /
+          86_400_000;
+        run = gap === 1 ? run + 1 : 1;
+      } else {
+        run = 1;
+      }
+      bestStreak = Math.max(bestStreak, run);
+      previous = date;
+    }
+    if (dates.length > 0) {
+      const latest = dates[dates.length - 1]!;
+      const gap =
+        (Date.parse(`${today}T00:00:00Z`) -
+          Date.parse(`${latest}T00:00:00Z`)) /
+        86_400_000;
+      if (gap === 0 || gap === 1) {
+        currentStreak = 1;
+        for (let index = dates.length - 2; index >= 0; index -= 1) {
+          const consecutive =
+            (Date.parse(`${dates[index + 1]}T00:00:00Z`) -
+              Date.parse(`${dates[index]}T00:00:00Z`)) /
+            86_400_000;
+          if (consecutive === 1) currentStreak += 1;
+          else break;
+        }
+      }
+    }
+    return {
+      currentStreak,
+      bestStreak,
+      totalPlayed: dates.length
     };
   }
 
@@ -251,7 +321,7 @@ describe("API routes", () => {
       dailyChallengeId: dailyId,
       challengeDate: testDate,
       locale: "pt",
-      prompt: "Nomeia uma resposta",
+      prompt: "Name an answer",
       existingSubmission: null
     });
     expect(token).toMatch(/^[0-9a-f-]+\.[\w-]+$/);
@@ -354,6 +424,43 @@ describe("API routes", () => {
     expect(replay.json().evaluation.estimatedProbability).toBe(
       first.json().evaluation.estimatedProbability
     );
+  });
+
+  it("returns the same daily concept for PT and EN", async () => {
+    const pt = await getDaily("pt");
+    const en = await getDaily("en");
+    expect(pt.response.json().prompt).toBe(en.response.json().prompt);
+    expect(pt.response.json().challengeDate).toBe(en.response.json().challengeDate);
+  });
+
+  it("matches the player card probability to the matching crowd row", async () => {
+    const { token } = await getDaily("en");
+    const submitted = await submit(token, "Common answer");
+    const playerRow = submitted.json().crowdComparison.find(
+      (row: { isPlayerAnswer?: boolean }) => row.isPlayerAnswer
+    );
+    expect(playerRow.estimatedProbability).toBe(
+      submitted.json().evaluation.estimatedProbability
+    );
+  });
+
+  it("computes first play and consecutive streaks, then resets after a missed day", async () => {
+    const { token } = await getDaily("en");
+    const first = await submit(token, "Rare answer");
+    expect(first.json().playerStats).toMatchObject({
+      currentStreak: 1,
+      bestStreak: 1,
+      totalPlayed: 1
+    });
+    const identityHash = createHash("sha256").update(token).digest("hex");
+    const playerId = await store.ensurePlayer(identityHash);
+    store.seedPlayDate(playerId, "2025-01-01");
+    const consecutive = await store.getPlayerStats(playerId, "2025-01-02");
+    expect(consecutive.currentStreak).toBe(2);
+    expect(consecutive.bestStreak).toBe(2);
+    store.seedPlayDate(playerId, "2025-01-04");
+    const reset = await store.getPlayerStats(playerId, "2025-01-06");
+    expect(reset.currentStreak).toBe(0);
   });
 
   it("enforces the rate limit per player identity", async () => {

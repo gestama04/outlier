@@ -290,9 +290,9 @@ export function scoreAnswer(params: ScoreAnswerParams): AnswerScore {
     (params.count + alpha * priorProbability) /
     (params.totalValidSubmissions + alpha);
   const tier: RarityTier =
-    estimatedProbability < 0.1
+    estimatedProbability < 0.10
       ? "OUTLIER"
-      : estimatedProbability < 0.25
+      : estimatedProbability < 0.15
         ? "UNCOMMON"
         : "COMMON";
   const score = Math.round(

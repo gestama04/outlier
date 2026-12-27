@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { drizzle } from "drizzle-orm/postgres-js";
+import { sql } from "drizzle-orm";
 import postgres from "postgres";
 import { normalizeAnswer } from "@outlier/game-engine";
 import type { Locale } from "@outlier/contracts";
@@ -32,7 +33,7 @@ interface BilingualChallenge {
 
 const challengeData: BilingualChallenge[] = [
   {
-    key: "landlocked-european-country",
+    key: "european-landlocked-country",
     type: "closed",
     en: {
       prompt: "Landlocked European country",
@@ -47,6 +48,13 @@ const challengeData: BilingualChallenge[] = [
         { text: "Andorra", valid: true, priorWeight: 20 },
         { text: "Liechtenstein", valid: true, priorWeight: 14 },
         { text: "San Marino", valid: true, priorWeight: 10 },
+        { text: "Belarus", valid: true, priorWeight: 8 },
+        { text: "Moldova", aliases: ["Republic of Moldova"], valid: true, priorWeight: 8 },
+        { text: "North Macedonia", aliases: ["Macedonia"], valid: true, priorWeight: 7 },
+        { text: "Vatican City", aliases: ["Vatican"], valid: true, priorWeight: 6 },
+        { text: "Kosovo", valid: true, priorWeight: 5 },
+        { text: "Armenia", valid: true, priorWeight: 4 },
+        { text: "Azerbaijan", valid: true, priorWeight: 3 },
         { text: "Portugal", valid: false, priorWeight: 0 },
         { text: "Italy", valid: false, priorWeight: 0 }
       ]
@@ -64,13 +72,20 @@ const challengeData: BilingualChallenge[] = [
         { text: "Andorra", valid: true, priorWeight: 20 },
         { text: "Listenstaine", aliases: ["Liechtenstein"], valid: true, priorWeight: 14 },
         { text: "São Marino", aliases: ["San Marino"], valid: true, priorWeight: 10 },
+        { text: "Bielorrússia", aliases: ["Belarus"], valid: true, priorWeight: 8 },
+        { text: "Moldávia", aliases: ["República da Moldávia"], valid: true, priorWeight: 8 },
+        { text: "Macedónia do Norte", aliases: ["Macedônia do Norte"], valid: true, priorWeight: 7 },
+        { text: "Cidade do Vaticano", aliases: ["Vaticano"], valid: true, priorWeight: 6 },
+        { text: "Kosovo", valid: true, priorWeight: 5 },
+        { text: "Arménia", aliases: ["Armênia"], valid: true, priorWeight: 4 },
+        { text: "Azerbaijão", valid: true, priorWeight: 3 },
         { text: "Portugal", valid: false, priorWeight: 0 },
         { text: "Itália", valid: false, priorWeight: 0 }
       ]
     }
   },
   {
-    key: "animal-that-can-fly",
+    key: "flying-animal",
     type: "closed",
     en: {
       prompt: "Animal that can fly",
@@ -85,6 +100,20 @@ const challengeData: BilingualChallenge[] = [
         { text: "Mosquito", valid: true, priorWeight: 28 },
         { text: "Duck", valid: true, priorWeight: 22 },
         { text: "Owl", valid: true, priorWeight: 16 },
+        { text: "Hummingbird", valid: true, priorWeight: 14 },
+        { text: "Falcon", valid: true, priorWeight: 12 },
+        { text: "Seagull", aliases: ["Gull"], valid: true, priorWeight: 10 },
+        { text: "Crow", valid: true, priorWeight: 9 },
+        { text: "Raven", valid: true, priorWeight: 8 },
+        { text: "Swallow", valid: true, priorWeight: 7 },
+        { text: "Albatross", valid: true, priorWeight: 6 },
+        { text: "Dragonfly", valid: true, priorWeight: 5 },
+        { text: "Moth", valid: true, priorWeight: 4 },
+        { text: "Wasp", valid: true, priorWeight: 3 },
+        { text: "Firefly", aliases: ["Lightning bug"], valid: true, priorWeight: 3 },
+        { text: "Pelican", valid: true, priorWeight: 2 },
+        { text: "Flamingo", valid: true, priorWeight: 2 },
+        { text: "Crane", valid: true, priorWeight: 1 },
         { text: "Dog", valid: false, priorWeight: 0 },
         { text: "Cat", valid: false, priorWeight: 0 }
       ]
@@ -102,13 +131,27 @@ const challengeData: BilingualChallenge[] = [
         { text: "Mosquito", valid: true, priorWeight: 28 },
         { text: "Pato", valid: true, priorWeight: 22 },
         { text: "Coruja", valid: true, priorWeight: 16 },
+        { text: "Beija-flor", aliases: ["Colibri"], valid: true, priorWeight: 14 },
+        { text: "Falcão", valid: true, priorWeight: 12 },
+        { text: "Gaivota", valid: true, priorWeight: 10 },
+        { text: "Corvo", valid: true, priorWeight: 9 },
+        { text: "Andorinha", valid: true, priorWeight: 8 },
+        { text: "Albatroz", valid: true, priorWeight: 7 },
+        { text: "Libélula", valid: true, priorWeight: 6 },
+        { text: "Traça", valid: true, priorWeight: 5 },
+        { text: "Vespa", valid: true, priorWeight: 4 },
+        { text: "Pirilampo", aliases: ["Vaga-lume"], valid: true, priorWeight: 3 },
+        { text: "Pelicano", valid: true, priorWeight: 3 },
+        { text: "Flamingo", valid: true, priorWeight: 2 },
+        { text: "Cegonha", valid: true, priorWeight: 2 },
+        { text: "Garça", valid: true, priorWeight: 2 },
         { text: "Cão", aliases: ["Cachorro"], valid: false, priorWeight: 0 },
         { text: "Gato", valid: false, priorWeight: 0 }
       ]
     }
   },
   {
-    key: "chemical-element",
+    key: "periodic-table-element",
     type: "closed",
     en: {
       prompt: "Chemical element on the periodic table",
@@ -123,6 +166,20 @@ const challengeData: BilingualChallenge[] = [
         { text: "Sodium", aliases: ["Sodium (Na)"], valid: true, priorWeight: 28 },
         { text: "Helium", valid: true, priorWeight: 22 },
         { text: "Uranium", valid: true, priorWeight: 16 },
+        { text: "Nitrogen", valid: true, priorWeight: 14 },
+        { text: "Calcium", valid: true, priorWeight: 12 },
+        { text: "Silicon", valid: true, priorWeight: 10 },
+        { text: "Chlorine", valid: true, priorWeight: 9 },
+        { text: "Zinc", valid: true, priorWeight: 8 },
+        { text: "Lead", valid: true, priorWeight: 7 },
+        { text: "Tin", valid: true, priorWeight: 6 },
+        { text: "Phosphorus", valid: true, priorWeight: 5 },
+        { text: "Sulfur", aliases: ["Sulphur"], valid: true, priorWeight: 4 },
+        { text: "Magnesium", valid: true, priorWeight: 3 },
+        { text: "Potassium", valid: true, priorWeight: 3 },
+        { text: "Lithium", valid: true, priorWeight: 2 },
+        { text: "Platinum", valid: true, priorWeight: 2 },
+        { text: "Neon", valid: true, priorWeight: 1 },
         { text: "Water", valid: false, priorWeight: 0 },
         { text: "Air", valid: false, priorWeight: 0 }
       ]
@@ -140,6 +197,20 @@ const challengeData: BilingualChallenge[] = [
         { text: "Sódio", aliases: ["Sódio (Na)"], valid: true, priorWeight: 28 },
         { text: "Hélio", valid: true, priorWeight: 22 },
         { text: "Urânio", valid: true, priorWeight: 16 },
+        { text: "Azoto", aliases: ["Nitrogénio", "Nitrogênio"], valid: true, priorWeight: 14 },
+        { text: "Cálcio", valid: true, priorWeight: 12 },
+        { text: "Silício", valid: true, priorWeight: 10 },
+        { text: "Cloro", valid: true, priorWeight: 9 },
+        { text: "Zinco", valid: true, priorWeight: 8 },
+        { text: "Chumbo", valid: true, priorWeight: 7 },
+        { text: "Estanho", valid: true, priorWeight: 6 },
+        { text: "Fósforo", valid: true, priorWeight: 5 },
+        { text: "Enxofre", valid: true, priorWeight: 4 },
+        { text: "Magnésio", valid: true, priorWeight: 3 },
+        { text: "Potássio", valid: true, priorWeight: 3 },
+        { text: "Lítio", valid: true, priorWeight: 2 },
+        { text: "Platina", valid: true, priorWeight: 2 },
+        { text: "Néon", aliases: ["Neônio"], valid: true, priorWeight: 1 },
         { text: "Água", valid: false, priorWeight: 0 },
         { text: "Ar", valid: false, priorWeight: 0 }
       ]
@@ -161,6 +232,20 @@ const challengeData: BilingualChallenge[] = [
         { text: "Paper towels", valid: true, priorWeight: 28 },
         { text: "Disinfectant", valid: true, priorWeight: 22 },
         { text: "Scissors", valid: true, priorWeight: 16 },
+        { text: "Table", valid: true, priorWeight: 14 },
+        { text: "Chair", valid: true, priorWeight: 12 },
+        { text: "Towel", aliases: ["Hand towel"], valid: true, priorWeight: 10 },
+        { text: "Trash can", aliases: ["Garbage can", "Wastebasket"], valid: true, priorWeight: 9 },
+        { text: "Thermometer", valid: true, priorWeight: 8 },
+        { text: "Face mask", aliases: ["Surgical mask"], valid: true, priorWeight: 7 },
+        { text: "Hand sanitizer", valid: true, priorWeight: 6 },
+        { text: "Cup", valid: true, priorWeight: 5 },
+        { text: "Plate", valid: true, priorWeight: 4 },
+        { text: "Tray", valid: true, priorWeight: 3 },
+        { text: "Knife", valid: true, priorWeight: 3 },
+        { text: "Fork", valid: true, priorWeight: 2 },
+        { text: "Cupboard", aliases: ["Cabinet"], valid: true, priorWeight: 2 },
+        { text: "Apron", valid: true, priorWeight: 1 },
         { text: "Bed", valid: false, priorWeight: 0 },
         { text: "Oven", valid: false, priorWeight: 0 }
       ]
@@ -178,13 +263,27 @@ const challengeData: BilingualChallenge[] = [
         { text: "Papel de cozinha", aliases: ["Papel-toalha"], valid: true, priorWeight: 28 },
         { text: "Desinfetante", valid: true, priorWeight: 22 },
         { text: "Tesoura", valid: true, priorWeight: 16 },
+        { text: "Mesa", valid: true, priorWeight: 14 },
+        { text: "Cadeira", valid: true, priorWeight: 12 },
+        { text: "Toalha", aliases: ["Toalha de mãos"], valid: true, priorWeight: 10 },
+        { text: "Caixote do lixo", aliases: ["Caixote de lixo", "Balde do lixo", "Lixeira"], valid: true, priorWeight: 9 },
+        { text: "Termómetro", aliases: ["Termômetro"], valid: true, priorWeight: 8 },
+        { text: "Máscara", aliases: ["Máscara cirúrgica"], valid: true, priorWeight: 7 },
+        { text: "Desinfetante para as mãos", aliases: ["Álcool gel", "Gel desinfetante"], valid: true, priorWeight: 6 },
+        { text: "Copo", valid: true, priorWeight: 5 },
+        { text: "Prato", valid: true, priorWeight: 4 },
+        { text: "Tabuleiro", aliases: ["Bandeja"], valid: true, priorWeight: 3 },
+        { text: "Faca", valid: true, priorWeight: 3 },
+        { text: "Garfo", valid: true, priorWeight: 2 },
+        { text: "Armário", aliases: ["Armario", "Móvel de cozinha"], valid: true, priorWeight: 2 },
+        { text: "Avental", valid: true, priorWeight: 1 },
         { text: "Cama", valid: false, priorWeight: 0 },
         { text: "Forno", valid: false, priorWeight: 0 }
       ]
     }
   },
   {
-    key: "stringed-instrument",
+    key: "string-musical-instrument",
     type: "closed",
     en: {
       prompt: "Musical instrument with strings",
@@ -199,6 +298,21 @@ const challengeData: BilingualChallenge[] = [
         { text: "Banjo", valid: true, priorWeight: 28 },
         { text: "Viola", valid: true, priorWeight: 22 },
         { text: "Mandolin", valid: true, priorWeight: 16 },
+        { text: "Portuguese guitar", aliases: ["Guitarra portuguesa", "Portuguese guitarra"], valid: true, priorWeight: 14 },
+        { text: "Cavaquinho", valid: true, priorWeight: 12 },
+        { text: "Double bass", aliases: ["Contrabass", "Upright bass"], valid: true, priorWeight: 10 },
+        { text: "Lute", valid: true, priorWeight: 9 },
+        { text: "Berimbau", valid: true, priorWeight: 8 },
+        { text: "Sitar", valid: true, priorWeight: 7 },
+        { text: "Balalaika", valid: true, priorWeight: 6 },
+        { text: "Koto", valid: true, priorWeight: 5 },
+        { text: "Zither", valid: true, priorWeight: 4 },
+        { text: "Lyre", valid: true, priorWeight: 3 },
+        { text: "Dulcimer", valid: true, priorWeight: 3 },
+        { text: "Shamisen", valid: true, priorWeight: 2 },
+        { text: "Erhu", valid: true, priorWeight: 2 },
+        { text: "Hurdy-gurdy", valid: true, priorWeight: 1 },
+        { text: "Oud", aliases: ["Ud"], valid: true, priorWeight: 1 },
         { text: "Flute", valid: false, priorWeight: 0 },
         { text: "Drums", valid: false, priorWeight: 0 }
       ]
@@ -215,7 +329,22 @@ const challengeData: BilingualChallenge[] = [
         { text: "Baixo elétrico", aliases: ["Contrabaixo elétrico"], valid: true, priorWeight: 34 },
         { text: "Banjo", valid: true, priorWeight: 28 },
         { text: "Viola", valid: true, priorWeight: 22 },
-        { text: "Bandolim", valid: true, priorWeight: 16 },
+        { text: "Bandolim", aliases: ["Mandolin"], valid: true, priorWeight: 16 },
+        { text: "Guitarra portuguesa", aliases: ["Portuguese guitar"], valid: true, priorWeight: 14 },
+        { text: "Cavaquinho", valid: true, priorWeight: 12 },
+        { text: "Contrabaixo", aliases: ["Double bass", "Contrabaixo acústico"], valid: true, priorWeight: 10 },
+        { text: "Alaúde", aliases: ["Lute"], valid: true, priorWeight: 9 },
+        { text: "Berimbau", valid: true, priorWeight: 8 },
+        { text: "Sitar", valid: true, priorWeight: 7 },
+        { text: "Balalaica", aliases: ["Balalaika"], valid: true, priorWeight: 6 },
+        { text: "Koto", valid: true, priorWeight: 5 },
+        { text: "Cítara", aliases: ["Zither"], valid: true, priorWeight: 4 },
+        { text: "Lira", aliases: ["Lyre"], valid: true, priorWeight: 3 },
+        { text: "Saltério", aliases: ["Dulcimer"], valid: true, priorWeight: 3 },
+        { text: "Shamisen", valid: true, priorWeight: 2 },
+        { text: "Erhu", valid: true, priorWeight: 2 },
+        { text: "Sanfona de roda", aliases: ["Hurdy-gurdy"], valid: true, priorWeight: 1 },
+        { text: "Oud", aliases: ["Ud"], valid: true, priorWeight: 1 },
         { text: "Flauta", valid: false, priorWeight: 0 },
         { text: "Bateria", valid: false, priorWeight: 0 }
       ]
@@ -237,6 +366,20 @@ const challengeData: BilingualChallenge[] = [
         { text: "Weightlifting", valid: true, priorWeight: 28 },
         { text: "Cycling", valid: true, priorWeight: 22 },
         { text: "Archery", valid: true, priorWeight: 16 },
+        { text: "Rowing", valid: true, priorWeight: 14 },
+        { text: "Skateboarding", valid: true, priorWeight: 12 },
+        { text: "Surfing", valid: true, priorWeight: 10 },
+        { text: "Skiing", valid: true, priorWeight: 9 },
+        { text: "Snowboarding", valid: true, priorWeight: 8 },
+        { text: "Rock climbing", aliases: ["Climbing"], valid: true, priorWeight: 7 },
+        { text: "Horse riding", aliases: ["Equestrian"], valid: true, priorWeight: 6 },
+        { text: "Ice skating", valid: true, priorWeight: 5 },
+        { text: "Diving", valid: true, priorWeight: 4 },
+        { text: "Karate", valid: true, priorWeight: 3 },
+        { text: "Taekwondo", valid: true, priorWeight: 3 },
+        { text: "Triathlon", valid: true, priorWeight: 2 },
+        { text: "Track and field", aliases: ["Athletics"], valid: true, priorWeight: 2 },
+        { text: "Marathon running", valid: true, priorWeight: 1 },
         { text: "Football", aliases: ["Soccer"], valid: false, priorWeight: 0 },
         { text: "Basketball", valid: false, priorWeight: 0 }
       ]
@@ -254,6 +397,20 @@ const challengeData: BilingualChallenge[] = [
         { text: "Levantamento de peso", valid: true, priorWeight: 28 },
         { text: "Ciclismo", valid: true, priorWeight: 22 },
         { text: "Tiro com arco", valid: true, priorWeight: 16 },
+        { text: "Remo", valid: true, priorWeight: 14 },
+        { text: "Skate", aliases: ["Skateboarding"], valid: true, priorWeight: 12 },
+        { text: "Surf", aliases: ["Surfe"], valid: true, priorWeight: 10 },
+        { text: "Esqui", valid: true, priorWeight: 9 },
+        { text: "Snowboard", valid: true, priorWeight: 8 },
+        { text: "Escalada", aliases: ["Escalada em rocha"], valid: true, priorWeight: 7 },
+        { text: "Equitação", aliases: ["Hipismo"], valid: true, priorWeight: 6 },
+        { text: "Patinagem no gelo", aliases: ["Patinação no gelo"], valid: true, priorWeight: 5 },
+        { text: "Mergulho", valid: true, priorWeight: 4 },
+        { text: "Caraté", aliases: ["Karatê", "Karate"], valid: true, priorWeight: 3 },
+        { text: "Taekwondo", valid: true, priorWeight: 3 },
+        { text: "Triatlo", aliases: ["Triathlon"], valid: true, priorWeight: 2 },
+        { text: "Atletismo", valid: true, priorWeight: 2 },
+        { text: "Maratona", valid: true, priorWeight: 1 },
         { text: "Futebol", valid: false, priorWeight: 0 },
         { text: "Basquetebol", aliases: ["Basquete"], valid: false, priorWeight: 0 }
       ]
@@ -281,13 +438,18 @@ for (const definition of challengeData) {
     const challengeId = stableUuid(`challenge:${definition.key}:${locale}`);
     challengeRows.push({
       id: challengeId,
+      slug: definition.key,
       prompt: localized.prompt,
       locale,
       type: definition.type,
       active: true
     });
 
-    for (const answer of localized.answers) {
+    const calibratedWeights = [
+      400, 350, 150, 120, 100, 80, 65, 50, 40, 32, 27, 23,
+      20, 17, 15, 13, 11, 9, 8, 7, 6, 5, 4, 3, 2
+    ];
+    for (const [answerIndex, answer] of localized.answers.entries()) {
       const normalizedText = normalizeAnswer(answer.text, locale).normalized;
       const canonicalAnswerId = stableUuid(
         `answer:${definition.key}:${locale}:${normalizedText}`
@@ -322,7 +484,7 @@ for (const definition of challengeData) {
         challengeId,
         canonicalAnswerId,
         valid: answer.valid,
-        priorWeight: answer.priorWeight
+        priorWeight: answer.valid ? (calibratedWeights[answerIndex] ?? 12) : 0
       });
     }
   }
@@ -337,19 +499,49 @@ async function seed(): Promise<void> {
 
   try {
     await db.transaction(async (transaction) => {
-      await transaction.insert(challenges).values(challengeRows).onConflictDoNothing();
+      await transaction
+        .insert(challenges)
+        .values(challengeRows)
+        .onConflictDoUpdate({
+          target: challenges.id,
+          set: {
+            slug: sql`excluded.slug`,
+            prompt: sql`excluded.prompt`,
+            locale: sql`excluded.locale`,
+            type: sql`excluded.type`,
+            active: sql`excluded.active`
+          }
+        });
       await transaction
         .insert(canonicalAnswers)
         .values(canonicalAnswerRows)
-        .onConflictDoNothing();
+        .onConflictDoUpdate({
+          target: canonicalAnswers.id,
+          set: {
+            text: sql`excluded.text`,
+            normalizedText: sql`excluded.normalized_text`
+          }
+        });
       await transaction
         .insert(answerAliases)
         .values(aliasRows)
-        .onConflictDoNothing();
+        .onConflictDoUpdate({
+          target: answerAliases.id,
+          set: {
+            text: sql`excluded.text`,
+            normalizedText: sql`excluded.normalized_text`
+          }
+        });
       await transaction
         .insert(challengeAnswers)
         .values(challengeAnswerRows)
-        .onConflictDoNothing();
+        .onConflictDoUpdate({
+          target: challengeAnswers.id,
+          set: {
+            valid: sql`excluded.valid`,
+            priorWeight: sql`excluded.prior_weight`
+          }
+        });
     });
     console.log(
       `Seeded ${challengeRows.length} bilingual challenges and ${challengeAnswerRows.length} challenge answers.`

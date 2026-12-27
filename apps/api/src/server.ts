@@ -190,14 +190,25 @@ function getUtcDate(date: Date): string {
   return date.toISOString().slice(0, 10);
 }
 
+function getChallengeNumber(date: string): number {
+  const launch = Date.parse("2026-12-01T00:00:00Z");
+  const current = Date.parse(`${date}T00:00:00Z`);
+  return Math.max(
+    1,
+    Math.floor((current - launch) / 86_400_000) + 1
+  );
+}
+
 function createCrowdComparison(
   catalog: ChallengeCatalogEntry[],
-  stats: Awaited<ReturnType<DailyStore["getStats"]>>
+  stats: Awaited<ReturnType<DailyStore["getStats"]>>,
+  playerCanonicalAnswerId: string | null = null
 ): CrowdAnswerStat[] {
   return catalog
     .filter((entry) => entry.valid)
     .map((entry) => ({
       displayName: entry.displayName,
+      canonicalAnswerId: entry.canonicalAnswerId,
       ...scoreAnswer({
         valid: true,
         canonicalAnswerId: entry.canonicalAnswerId,
@@ -214,26 +225,36 @@ function createCrowdComparison(
     .slice(0, 5)
     .map((entry) => ({
       displayName: entry.displayName,
+      canonicalAnswerId: entry.canonicalAnswerId,
       estimatedProbability: entry.estimatedProbability,
-      tier: entry.tier
+      tier: entry.tier,
+      isPlayerAnswer: entry.canonicalAnswerId === playerCanonicalAnswerId
     }));
 }
 
 function createShareText(
   score: number,
-  date: string,
+  estimatedProbability: number,
+  tier: string,
+  challengeNumber: number,
   locale: Locale
 ): string {
+  const tierEmoji =
+    tier === "OUTLIER" ? "🟡" :
+    tier === "UNCOMMON" ? "🟢" :
+    tier === "COMMON" ? "⚪" : "🔴";
   return locale === "pt"
-    ? `Fiz ${score}/100 no Desafio Diário Outlier (${date}) — consegues superar a multidão?`
-    : `I scored ${score}/100 in Outlier's Daily Challenge (${date}) — can you beat the crowd?`;
+    ? `Outlier #${challengeNumber} · ${tierEmoji} ${tier === "OUTLIER" ? "OUTLIER" : tier === "UNCOMMON" ? "INVULGAR" : tier === "COMMON" ? "COMUM" : "INVÁLIDA"}\n${score}/100 (${(estimatedProbability * 100).toFixed(1).replace(".", ",")}% da multidão)\nConsegues pensar fora da caixa?`
+    : `Outlier #${challengeNumber} · ${tierEmoji} ${tier}\n${score}/100 (${(estimatedProbability * 100).toFixed(1)}% of the crowd)\nCan you beat the crowd?`;
 }
 
 function toSubmissionResult(
   submission: StoredDailySubmission,
   challenge: DailyChallenge,
   catalog: ChallengeCatalogEntry[],
-  stats: Awaited<ReturnType<DailyStore["getStats"]>>
+  stats: Awaited<ReturnType<DailyStore["getStats"]>>,
+  playerStats: Awaited<ReturnType<DailyStore["getPlayerStats"]>>,
+  challengeNumber: number
 ): DailySubmissionResult {
   const matched = submission.canonicalAnswerId !== null;
   const displayName = matched
@@ -257,14 +278,22 @@ function toSubmissionResult(
     id: submission.id,
     dailyChallengeId: submission.dailyChallengeId,
     evaluation,
-    crowdComparison: createCrowdComparison(catalog, stats),
+    crowdComparison: createCrowdComparison(
+      catalog,
+      stats,
+      submission.canonicalAnswerId
+    ),
     totalValidSubmissions: stats.totalValidSubmissions,
     submittedAt: submission.createdAt.toISOString(),
     shareText: createShareText(
       submission.scoreAwarded,
-      challenge.challengeDate,
+      submission.estimatedProbability,
+      submission.tier,
+      challengeNumber,
       challenge.locale
-    )
+    ),
+    challengeNumber,
+    playerStats
   });
 }
 
@@ -349,12 +378,16 @@ export function createServer(dependencies?: ServerDependencies) {
       playerId,
       challenge.dailyChallengeId
     );
+    const playerStats = await deps.store.getPlayerStats(playerId, challengeDate);
+    const challengeNumber = getChallengeNumber(challengeDate);
     const existingSubmission = existing
       ? toSubmissionResult(
           existing,
           challenge,
           await loadCatalog(challenge),
-          stats
+          stats,
+          playerStats,
+          challengeNumber
         )
       : null;
 
@@ -365,6 +398,8 @@ export function createServer(dependencies?: ServerDependencies) {
       prompt: challenge.prompt,
       type: challenge.type,
       totalValidSubmissions: stats.totalValidSubmissions,
+      challengeNumber,
+      playerStats,
       existingSubmission
     });
   });
@@ -402,7 +437,7 @@ export function createServer(dependencies?: ServerDependencies) {
       ));
     if (!submission) {
       const stats = await deps.store.getStats(challenge.dailyChallengeId);
-      const evaluation = evaluateAnswer(
+      let evaluation = evaluateAnswer(
         body.data.answer,
         challenge.locale,
         catalog,
@@ -411,6 +446,22 @@ export function createServer(dependencies?: ServerDependencies) {
           submissionCounts: stats.submissionCounts
         }
       );
+      if (evaluation.valid) {
+        const adjustedCounts = { ...stats.submissionCounts };
+        if (evaluation.canonicalAnswerId) {
+          adjustedCounts[evaluation.canonicalAnswerId] =
+            (adjustedCounts[evaluation.canonicalAnswerId] ?? 0) + 1;
+        }
+        evaluation = evaluateAnswer(
+          body.data.answer,
+          challenge.locale,
+          catalog,
+          {
+            totalValidSubmissions: stats.totalValidSubmissions + 1,
+            submissionCounts: adjustedCounts
+          }
+        );
+      }
       const newSubmission: NewDailySubmission = {
         dailyChallengeId: challenge.dailyChallengeId,
         playerId,
@@ -434,11 +485,18 @@ export function createServer(dependencies?: ServerDependencies) {
     if (!submissionChallenge) {
       throw new Error("Saved submission references a missing daily challenge");
     }
+    const playerStats = await deps.store.getPlayerStats(
+      playerId,
+      today
+    );
+    const challengeNumber = getChallengeNumber(today);
     return toSubmissionResult(
       submission,
       submissionChallenge,
       await loadCatalog(submissionChallenge),
-      stats
+      stats,
+      playerStats,
+      challengeNumber
     );
   });
 
