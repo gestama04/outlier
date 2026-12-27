@@ -8,11 +8,51 @@ import {
   DailyQuerySchema,
   DailySubmissionResultSchema,
   DailySubmitRequestSchema,
+  CreateRoomRequestSchema,
+  JoinRoomPayloadSchema,
   LocaleSchema,
+  RoomPhaseSchema,
+  RoomPlayerSchema,
+  RoomRevealEntrySchema,
+  RoomStateSchema,
   RarityTierSchema,
   RoomJoinSchema,
   RoundSubmitSchema
 } from "./index.js";
+
+describe("multiplayer room schemas", () => {
+  it("validates room phases, settings, players, and state", () => {
+    expect(RoomPhaseSchema.parse("LOBBY")).toBe("LOBBY");
+    expect(CreateRoomRequestSchema.parse({ nickname: " Alex " })).toEqual({
+      nickname: "Alex",
+      locale: "en",
+      totalRounds: 5,
+      roundDurationSec: 30
+    });
+    expect(JoinRoomPayloadSchema.parse({ code: " abcd ", nickname: " Alex " })).toEqual({
+      code: "ABCD",
+      nickname: "Alex"
+    });
+  });
+
+  it("accepts a complete authoritative room state", () => {
+    const playerId = "550e8400-e29b-41d4-a716-446655440000";
+    const state = {
+      code: "AB2D",
+      phase: "LOBBY",
+      hostPlayerId: playerId,
+      settings: { locale: "en", totalRounds: 5, roundDurationSec: 30 },
+      players: [{ playerId, nickname: "Alex", connected: true, isHost: true, score: 0, hasSubmitted: false }],
+      currentRound: 0,
+      totalRounds: 5,
+      prompt: null,
+      roundEndsAt: null,
+      reveal: null,
+      serverNow: "2025-01-02T03:04:05.000Z"
+    };
+    expect(RoomStateSchema.parse(state)).toEqual(state);
+  });
+});
 
 describe("shared evaluation schemas", () => {
   it.each(["pt", "en"])("accepts locale %s", (locale) => {

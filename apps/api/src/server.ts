@@ -8,11 +8,13 @@ import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 import {
   AnswerEvaluationSchema,
+  CreateRoomRequestSchema,
   DailyChallengeResponseSchema,
   DailyQuerySchema,
   DailySubmissionResultSchema,
   DailySubmitRequestSchema,
-  RoomJoinSchema
+  RoomJoinSchema,
+  RoomStateSchema
 } from "@outlier/contracts";
 import type {
   AnswerEvaluation,
@@ -29,6 +31,13 @@ import type {
   NewDailySubmission,
   StoredDailySubmission
 } from "./daily-store.js";
+import {
+  RoomManager,
+  createPlayerToken as createRoomPlayerToken,
+  createPostgresChallengeProvider
+} from "./room-manager.js";
+import { InMemoryRoomStore, RedisRoomStore } from "./room-store.js";
+import type { ChallengeCatalogProvider, RoomStore } from "./room-store.js";
 
 const DEVELOPMENT_SESSION_SECRET = "outlier-local-development-session-secret";
 const CACHE_PREFIX = "outlier:v1:";
@@ -58,16 +67,17 @@ export interface ServerDependencies {
   sessionSecret?: string;
   now?: () => Date;
   close?: () => Promise<void>;
+  roomStore?: RoomStore;
+  challengeProvider?: ChallengeCatalogProvider;
 }
 
 function createProductionDependencies(): ServerDependencies {
   if (process.env.NODE_ENV === "production" && !process.env.SESSION_SECRET) {
     throw new Error("SESSION_SECRET must be configured in production");
   }
-  const store = createPostgresDailyStore(
-    process.env.DATABASE_URL ??
-      "postgresql://outlier:outlier_dev@localhost:5432/outlier"
-  );
+  const databaseUrl = process.env.DATABASE_URL ??
+    "postgresql://outlier:outlier_dev@localhost:5432/outlier";
+  const store = createPostgresDailyStore(databaseUrl);
   const redis = new Redis(
     process.env.REDIS_URL ?? "redis://127.0.0.1:6379",
     {
@@ -82,6 +92,7 @@ function createProductionDependencies(): ServerDependencies {
 
   return {
     store,
+    challengeProvider: createPostgresChallengeProvider(databaseUrl),
     sessionSecret: process.env.SESSION_SECRET ?? DEVELOPMENT_SESSION_SECRET,
     rateLimiter: {
       async consume(identityHash) {
@@ -502,9 +513,77 @@ export function createServer(dependencies?: ServerDependencies) {
 
   const io = new Server(app.server, {
     cors: {
-      origin: process.env.WEB_ORIGIN ?? "http://localhost:3000"
+      origin: process.env.WEB_ORIGIN ?? "http://localhost:3000",
+      credentials: true,
+      methods: ["GET", "POST"]
     }
   });
+  const roomStore = deps.roomStore ?? new InMemoryRoomStore();
+  const challengeProvider = deps.challengeProvider ?? createPostgresChallengeProvider(
+    process.env.DATABASE_URL ??
+      "postgresql://outlier:outlier_dev@localhost:5432/outlier"
+  );
+  const roomManager = new RoomManager(io, {
+    store: roomStore,
+    provider: challengeProvider,
+    sessionSecret: secret
+  });
+
+  app.post("/rooms/session", async (request, reply) => {
+    await resolvePlayer(request, reply);
+    const token = reply.getHeader("x-player-token");
+    const playerToken = typeof token === "string"
+      ? token
+      : request.headers["x-player-token"];
+    return {
+      playerToken: typeof playerToken === "string" ? playerToken : null
+    };
+  });
+
+  app.post("/rooms", async (request, reply) => {
+    const parsed = CreateRoomRequestSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: "Invalid room creation data" });
+    }
+    await resolvePlayer(request, reply);
+    let token = reply.getHeader("x-player-token");
+    if (typeof token !== "string") {
+      token = request.headers["x-player-token"];
+    }
+    if (typeof token !== "string") {
+      token = createRoomPlayerToken(secret);
+      reply.header("x-player-token", token);
+    }
+    const playerId = token.split(".")[0];
+    if (!playerId) {
+      return reply.code(500).send({ error: "Unable to issue player identity" });
+    }
+    const room = await roomManager.createRoom(parsed.data, playerId);
+    return reply.send({
+      code: room.state.code,
+      room: RoomStateSchema.parse({ ...room.state, serverNow: new Date().toISOString() })
+    });
+  });
+
+  app.get("/rooms/:code", async (request, reply) => {
+    const code = String((request.params as { code: string }).code).trim().toUpperCase();
+    const room = await roomManager.getRoom(code);
+    if (!room) return reply.code(404).send({ exists: false, code, phase: null, playerCount: 0, locale: null });
+    return {
+      exists: true,
+      code,
+      phase: room.state.phase,
+      playerCount: room.state.players.filter((player) => player.connected).length,
+      locale: room.state.settings.locale
+    };
+  });
+
+  app.addHook("onClose", async () => {
+    await roomManager.close();
+    await deps.close?.();
+    io.close();
+  });
+
   io.on("connection", (socket) => {
     socket.on("ping:client", (acknowledge?: (response: {
       message: string;

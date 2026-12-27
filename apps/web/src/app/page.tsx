@@ -48,10 +48,9 @@ export default function Home() {
             <Link href={`/daily?locale=${locale}`} className="primary-button focus-ring rounded-xl px-6 py-4 text-sm font-bold">
               {pt ? "Jogar o diário de hoje" : "Play Today's Daily"} <span aria-hidden="true">→</span>
             </Link>
-            <button type="button" disabled className="surface rounded-xl px-6 py-4 text-sm font-bold opacity-55">
-              {pt ? "Salas ao vivo" : "Live Rooms"}
-              <span className="ml-2 rounded-full px-2 py-1 text-[10px]" style={{ background: "var(--accent-soft)", color: "var(--accent)" }}>{pt ? "Em breve" : "Coming in v0.4"}</span>
-            </button>
+            <Link href="/rooms" className="surface rounded-xl px-6 py-4 text-sm font-bold">
+              {pt ? "Salas ao vivo" : "Live Rooms"} <span aria-hidden="true">→</span>
+            </Link>
           </div>
         </section>
 

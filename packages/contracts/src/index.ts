@@ -22,6 +22,77 @@ export const AnswerMatchTypeSchema = z.enum([
   "none"
 ]);
 
+export const MatchTypeSchema = AnswerMatchTypeSchema;
+
+export const RoomPhaseSchema = z.enum([
+  "LOBBY",
+  "ANSWERING",
+  "REVEAL",
+  "FINISHED"
+]);
+
+export const RoomSettingsSchema = z.object({
+  locale: LocaleSchema.default("en"),
+  totalRounds: z.number().int().min(1).max(6).default(5),
+  roundDurationSec: z.number().int().min(15).max(90).default(30)
+});
+
+export const RoomPlayerSchema = z.object({
+  playerId: z.string().uuid(),
+  nickname: z.string().trim().min(2).max(20),
+  connected: z.boolean(),
+  isHost: z.boolean(),
+  score: z.number().int().nonnegative(),
+  hasSubmitted: z.boolean()
+});
+
+export const RoomRevealEntrySchema = z.object({
+  playerId: z.string().uuid(),
+  nickname: z.string(),
+  rawText: z.string(),
+  valid: z.boolean(),
+  canonicalAnswerId: z.string().uuid().nullable(),
+  displayName: z.string().nullable(),
+  matchType: MatchTypeSchema,
+  estimatedProbability: z.number(),
+  tier: RarityTierSchema,
+  collided: z.boolean(),
+  collidedWith: z.array(z.string()),
+  roundScore: z.number().int().nonnegative()
+});
+
+export const RoomStateSchema = z.object({
+  code: z.string().regex(/^[A-Z2-9]{4}$/),
+  phase: RoomPhaseSchema,
+  hostPlayerId: z.string().uuid(),
+  settings: RoomSettingsSchema,
+  players: z.array(RoomPlayerSchema),
+  currentRound: z.number().int().nonnegative(),
+  totalRounds: z.number().int().positive(),
+  prompt: z.string().nullable(),
+  roundEndsAt: z.string().datetime().nullable(),
+  reveal: z.array(RoomRevealEntrySchema).nullable(),
+  serverNow: z.string().datetime()
+});
+
+export const CreateRoomRequestSchema = z.object({
+  nickname: z.string().trim().min(2).max(20),
+  locale: LocaleSchema.default("en"),
+  totalRounds: z.number().int().min(1).max(6).default(5),
+  roundDurationSec: z.number().int().min(15).max(90).default(30)
+});
+
+export const JoinRoomPayloadSchema = z.object({
+  code: z.string().trim().toUpperCase().regex(/^[A-Z2-9]{4}$/),
+  nickname: z.string().trim().min(2).max(20)
+});
+
+export const SubmitRoomAnswerPayloadSchema = z.object({
+  code: z.string().trim().toUpperCase().regex(/^[A-Z2-9]{4}$/),
+  round: z.number().int().positive(),
+  answer: z.string().trim().min(1).max(100)
+});
+
 export const RoomJoinSchema = z.object({
   roomCode: z.string().regex(/^[A-Z]{4}$/),
   nickname: z.string().trim().min(2).max(20)
@@ -99,6 +170,15 @@ export type Locale = z.infer<typeof LocaleSchema>;
 export type ChallengeType = z.infer<typeof ChallengeTypeSchema>;
 export type RarityTier = z.infer<typeof RarityTierSchema>;
 export type AnswerMatchType = z.infer<typeof AnswerMatchTypeSchema>;
+export type MatchType = z.infer<typeof MatchTypeSchema>;
+export type RoomPhase = z.infer<typeof RoomPhaseSchema>;
+export type RoomSettings = z.infer<typeof RoomSettingsSchema>;
+export type RoomPlayer = z.infer<typeof RoomPlayerSchema>;
+export type RoomRevealEntry = z.infer<typeof RoomRevealEntrySchema>;
+export type RoomState = z.infer<typeof RoomStateSchema>;
+export type CreateRoomRequest = z.infer<typeof CreateRoomRequestSchema>;
+export type JoinRoomPayload = z.infer<typeof JoinRoomPayloadSchema>;
+export type SubmitRoomAnswerPayload = z.infer<typeof SubmitRoomAnswerPayloadSchema>;
 export type RoomJoin = z.infer<typeof RoomJoinSchema>;
 export type RoundSubmit = z.infer<typeof RoundSubmitSchema>;
 export type DailyQuery = z.infer<typeof DailyQuerySchema>;
