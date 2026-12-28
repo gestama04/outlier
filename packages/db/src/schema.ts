@@ -33,6 +33,7 @@ export const canonicalAnswers = pgTable("canonical_answers", {
   id: uuid("id").defaultRandom().primaryKey(),
   text: text("text").notNull(),
   normalizedText: text("normalized_text").notNull(),
+  source: varchar("source", { length: 20 }).notNull().default("seed"),
   createdAt: timestamp("created_at", { withTimezone: true })
     .defaultNow()
     .notNull()
@@ -69,7 +70,7 @@ export const challengeAnswers = pgTable(
       .notNull()
       .references(() => canonicalAnswers.id, { onDelete: "cascade" }),
     valid: boolean("valid").notNull().default(true),
-    priorWeight: integer("prior_weight").notNull().default(1),
+    priorWeight: doublePrecision("prior_weight").notNull().default(1),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
       .notNull()

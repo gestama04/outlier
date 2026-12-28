@@ -1,3 +1,4 @@
+import "dotenv/config";
 import cors from "@fastify/cors";
 import Fastify from "fastify";
 import type { FastifyReply, FastifyRequest } from "fastify";
@@ -24,6 +25,17 @@ import type {
 } from "@outlier/contracts";
 import { evaluateAnswer, scoreAnswer } from "@outlier/game-engine";
 import type { ChallengeCatalogEntry } from "@outlier/game-engine";
+import { createDb } from "@outlier/db/client";
+import { createDefaultAiJudge } from "./ai-judge.js";
+import type { AiJudge } from "./ai-judge.js";
+import {
+  createPostgresHybridAnswerCatalog,
+  HybridAnswerValidator
+} from "./hybrid-validator.js";
+import type {
+  AiJudgeCache,
+  HybridAnswerCatalog
+} from "./hybrid-validator.js";
 import { createPostgresDailyStore } from "./daily-store.js";
 import type {
   DailyChallenge,
@@ -33,7 +45,6 @@ import type {
 } from "./daily-store.js";
 import {
   RoomManager,
-  createPlayerToken as createRoomPlayerToken,
   createPostgresChallengeProvider
 } from "./room-manager.js";
 import { InMemoryRoomStore, RedisRoomStore } from "./room-store.js";
@@ -41,6 +52,7 @@ import type { ChallengeCatalogProvider, RoomStore } from "./room-store.js";
 
 const DEVELOPMENT_SESSION_SECRET = "outlier-local-development-session-secret";
 const CACHE_PREFIX = "outlier:v1:";
+const DEFAULT_WEB_ORIGIN = "http://localhost:3000";
 const RATE_LIMIT_SCRIPT = `
 local count = redis.call("INCR", KEYS[1])
 if count == 1 then
@@ -49,6 +61,13 @@ end
 return count
 `;
 
+function configuredWebOrigins(): string[] {
+  const origins = (process.env.WEB_ORIGIN ?? DEFAULT_WEB_ORIGIN)
+    .split(",")
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+  return origins.length > 0 ? origins : [DEFAULT_WEB_ORIGIN];
+}
 export interface RateLimiter {
   consume(identityHash: string): Promise<boolean>;
 }
@@ -58,6 +77,7 @@ export interface CatalogCache {
     key: string,
     loader: () => Promise<ChallengeCatalogEntry[]>
   ): Promise<ChallengeCatalogEntry[]>;
+  invalidate?(key: string): Promise<void>;
 }
 
 export interface ServerDependencies {
@@ -69,6 +89,10 @@ export interface ServerDependencies {
   close?: () => Promise<void>;
   roomStore?: RoomStore;
   challengeProvider?: ChallengeCatalogProvider;
+  hybridCatalog?: HybridAnswerCatalog;
+  aiJudge?: AiJudge;
+  aiJudgeCache?: AiJudgeCache;
+  hybridValidator?: HybridAnswerValidator;
 }
 
 function createProductionDependencies(): ServerDependencies {
@@ -77,7 +101,9 @@ function createProductionDependencies(): ServerDependencies {
   }
   const databaseUrl = process.env.DATABASE_URL ??
     "postgresql://outlier:outlier_dev@localhost:5432/outlier";
-  const store = createPostgresDailyStore(databaseUrl);
+  const database = createDb(databaseUrl);
+  const store = createPostgresDailyStore(database);
+  const hybridCatalog = createPostgresHybridAnswerCatalog(database);
   const redis = new Redis(
     process.env.REDIS_URL ?? "redis://127.0.0.1:6379",
     {
@@ -92,7 +118,27 @@ function createProductionDependencies(): ServerDependencies {
 
   return {
     store,
-    challengeProvider: createPostgresChallengeProvider(databaseUrl),
+    hybridCatalog,
+    aiJudge: createDefaultAiJudge(),
+    challengeProvider: createPostgresChallengeProvider(database),
+    roomStore: new RedisRoomStore(process.env.REDIS_URL),
+    aiJudgeCache: {
+      async get(key) {
+        return redis.get(key);
+      },
+      async set(key, value, ttlSeconds) {
+        await redis.set(key, value, "EX", ttlSeconds);
+      },
+      async consume(playerId) {
+        const count = await redis.eval(
+          RATE_LIMIT_SCRIPT,
+          1,
+          `${CACHE_PREFIX}ai-judge-rate:${playerId}`,
+          600
+        );
+        return Number(count) <= 15;
+      }
+    },
     sessionSecret: process.env.SESSION_SECRET ?? DEVELOPMENT_SESSION_SECRET,
     rateLimiter: {
       async consume(identityHash) {
@@ -126,11 +172,18 @@ function createProductionDependencies(): ServerDependencies {
           console.warn("Daily catalog cache write failed", error);
         }
         return catalog;
+      },
+      async invalidate(key) {
+        try {
+          await redis.del(key);
+        } catch (error) {
+          console.warn("Daily catalog cache invalidation failed", error);
+        }
       }
     },
     async close() {
       redis.disconnect();
-      await store.close?.();
+      await database.close();
     }
   };
 }
@@ -312,28 +365,38 @@ export function createServer(dependencies?: ServerDependencies) {
   const deps = dependencies ?? createProductionDependencies();
   const secret = deps.sessionSecret ?? DEVELOPMENT_SESSION_SECRET;
   const now = deps.now ?? (() => new Date());
-  const app = Fastify({ logger: process.env.NODE_ENV !== "test" });
+  const app = Fastify({
+    logger: process.env.NODE_ENV !== "test",
+    trustProxy: true
+  });
+  const hybridValidator =
+    deps.hybridValidator ??
+    (deps.hybridCatalog && deps.aiJudgeCache
+      ? new HybridAnswerValidator(
+          deps.hybridCatalog,
+          deps.aiJudge ?? createDefaultAiJudge(),
+          deps.aiJudgeCache
+        )
+      : undefined);
 
   void app.register(cors, {
-    origin: process.env.WEB_ORIGIN ?? "http://localhost:3000",
+    origin: configuredWebOrigins(),
     credentials: true,
     allowedHeaders: ["content-type", "x-player-token"],
     exposedHeaders: ["x-player-token"]
   });
 
-  app.addHook("onClose", async () => {
-    await deps.close?.();
-  });
-
   async function resolvePlayer(
     request: FastifyRequest,
-    reply: FastifyReply
-  ): Promise<{ playerId: string; identityHash: string }> {
+    reply: FastifyReply,
+    forceNewToken = false
+  ): Promise<{ playerId: string; identityHash: string; playerToken: string }> {
     const headerToken = request.headers["x-player-token"];
     const token =
       (typeof headerToken === "string" ? headerToken : null) ??
       readCookie(request.headers.cookie, "outlier_player");
-    const isValid = token !== null && verifyPlayerToken(token, secret);
+    const isValid =
+      !forceNewToken && token !== null && verifyPlayerToken(token, secret);
     const playerToken = isValid ? token : createPlayerToken(secret);
     const identityHash = createHash("sha256").update(playerToken).digest("hex");
     const playerId = await deps.store.ensurePlayer(identityHash);
@@ -346,16 +409,20 @@ export function createServer(dependencies?: ServerDependencies) {
         `outlier_player=${encodeURIComponent(playerToken)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000${secure}`
       );
     }
-    return { playerId, identityHash };
+    return { playerId, identityHash, playerToken };
   }
 
   async function loadCatalog(
     challenge: DailyChallenge
   ): Promise<ChallengeCatalogEntry[]> {
-    const key = `${CACHE_PREFIX}daily:${challenge.challengeDate}:${challenge.locale}:catalog`;
+    const key = catalogCacheKey(challenge);
     return deps.catalogCache.getOrLoad(key, () =>
       deps.store.getCatalog(challenge.challengeId, challenge.locale)
     );
+  }
+
+  function catalogCacheKey(challenge: DailyChallenge): string {
+    return `${CACHE_PREFIX}daily:${challenge.challengeDate}:${challenge.locale}:catalog`;
   }
 
   app.get("/health", async () => ({ status: "ok" }));
@@ -439,7 +506,7 @@ export function createServer(dependencies?: ServerDependencies) {
       return reply.code(429).send({ error: "Daily submission limit reached" });
     }
 
-    const catalog = await loadCatalog(challenge);
+    let catalog = await loadCatalog(challenge);
     let submission =
       (await deps.store.getSubmissionByRequest(playerId, body.data.requestId)) ??
       (await deps.store.getSubmissionForChallenge(
@@ -448,22 +515,43 @@ export function createServer(dependencies?: ServerDependencies) {
       ));
     if (!submission) {
       const stats = await deps.store.getStats(challenge.dailyChallengeId);
-      let evaluation = evaluateAnswer(
-        body.data.answer,
-        challenge.locale,
-        catalog,
-        {
+      const evaluationOptions = {
           totalValidSubmissions: stats.totalValidSubmissions,
           submissionCounts: stats.submissionCounts
-        }
-      );
+      };
+      let evaluation: AnswerEvaluation;
+      if (hybridValidator) {
+        const validation = await hybridValidator.validate({
+          challengeId: challenge.challengeId,
+          locale: challenge.locale,
+          prompt: challenge.prompt,
+          challengeType: challenge.type === "closed" ? "closed" : "open",
+          playerId,
+          rawText: body.data.answer,
+          catalog,
+          evaluationOptions,
+          invalidateCatalog: () =>
+            deps.catalogCache.invalidate?.(catalogCacheKey(challenge)) ??
+            Promise.resolve()
+        });
+        evaluation = validation.evaluation;
+        catalog = validation.catalog;
+      } else {
+        evaluation = evaluateAnswer(
+          body.data.answer,
+          challenge.locale,
+          catalog,
+          evaluationOptions
+        );
+      }
       if (evaluation.valid) {
         const adjustedCounts = { ...stats.submissionCounts };
         if (evaluation.canonicalAnswerId) {
           adjustedCounts[evaluation.canonicalAnswerId] =
             (adjustedCounts[evaluation.canonicalAnswerId] ?? 0) + 1;
         }
-        evaluation = evaluateAnswer(
+        const wasAiLearned = evaluation.matchType === "ai_learned";
+        const adjustedEvaluation = evaluateAnswer(
           body.data.answer,
           challenge.locale,
           catalog,
@@ -472,6 +560,9 @@ export function createServer(dependencies?: ServerDependencies) {
             submissionCounts: adjustedCounts
           }
         );
+        evaluation = wasAiLearned
+          ? { ...adjustedEvaluation, matchType: "ai_learned" }
+          : adjustedEvaluation;
       }
       const newSubmission: NewDailySubmission = {
         dailyChallengeId: challenge.dailyChallengeId,
@@ -513,7 +604,7 @@ export function createServer(dependencies?: ServerDependencies) {
 
   const io = new Server(app.server, {
     cors: {
-      origin: process.env.WEB_ORIGIN ?? "http://localhost:3000",
+      origin: configuredWebOrigins(),
       credentials: true,
       methods: ["GET", "POST"]
     }
@@ -526,18 +617,14 @@ export function createServer(dependencies?: ServerDependencies) {
   const roomManager = new RoomManager(io, {
     store: roomStore,
     provider: challengeProvider,
-    sessionSecret: secret
+    sessionSecret: secret,
+    hybridValidator
   });
 
   app.post("/rooms/session", async (request, reply) => {
-    await resolvePlayer(request, reply);
-    const token = reply.getHeader("x-player-token");
-    const playerToken = typeof token === "string"
-      ? token
-      : request.headers["x-player-token"];
-    return {
-      playerToken: typeof playerToken === "string" ? playerToken : null
-    };
+    const { force } = request.query as { force?: string };
+    const { playerToken } = await resolvePlayer(request, reply, force === "1");
+    return { playerToken };
   });
 
   app.post("/rooms", async (request, reply) => {
@@ -545,16 +632,8 @@ export function createServer(dependencies?: ServerDependencies) {
     if (!parsed.success) {
       return reply.code(400).send({ error: "Invalid room creation data" });
     }
-    await resolvePlayer(request, reply);
-    let token = reply.getHeader("x-player-token");
-    if (typeof token !== "string") {
-      token = request.headers["x-player-token"];
-    }
-    if (typeof token !== "string") {
-      token = createRoomPlayerToken(secret);
-      reply.header("x-player-token", token);
-    }
-    const playerId = token.split(".")[0];
+    const { playerToken } = await resolvePlayer(request, reply);
+    const playerId = playerToken.split(".")[0];
     if (!playerId) {
       return reply.code(500).send({ error: "Unable to issue player identity" });
     }

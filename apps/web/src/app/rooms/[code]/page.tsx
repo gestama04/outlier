@@ -7,12 +7,61 @@ import { io, type Socket } from "socket.io-client";
 import { RoomStateSchema } from "@outlier/contracts";
 import type { Locale, RarityTier, RoomState } from "@outlier/contracts";
 import SiteHeader from "../../../components/SiteHeader";
+import {
+  ensurePlayerToken,
+  PLAYER_TOKEN_STORAGE_KEY
+} from "../../../lib/player-session";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3001";
-const PLAYER_KEY = "outlier_player_token";
 const NICKNAME_KEY = "outlier_nickname";
 
 type Ack = { ok: true; room: RoomState } | { ok: false; error: string };
+
+function roomErrorMessage(error: string, pt: boolean): string {
+  const messages: Record<string, [string, string]> = {
+    INVALID_PLAYER_TOKEN: [
+      "A sessão expirou. Não foi possível voltar a entrar na sala.",
+      "Your session expired. We could not rejoin the room."
+    ],
+    INVALID_ROOM_JOIN: [
+      "Não foi possível entrar na sala. Verifica o nome e o código.",
+      "Could not join the room. Check the nickname and room code."
+    ],
+    ROOM_NOT_FOUND: ["Sala não encontrada.", "Room not found."],
+    ROOM_IN_PROGRESS: ["O jogo já começou.", "The game has already started."],
+    ROOM_FULL: ["A sala está cheia.", "The room is full."],
+    HOST_ONLY: [
+      "Só o anfitrião pode fazer isso.",
+      "Only the host can do that."
+    ],
+    ROOM_NOT_IN_LOBBY: [
+      "Esta ação só está disponível no lobby.",
+      "This action is only available in the lobby."
+    ],
+    NEED_TWO_PLAYERS: [
+      "São necessários pelo menos dois jogadores.",
+      "At least two players are required."
+    ],
+    NO_CHALLENGES: [
+      "Não há desafios disponíveis neste momento.",
+      "No challenges are available right now."
+    ],
+    INVALID_ROOM_ANSWER: [
+      "Não foi possível enviar a resposta.",
+      "Could not submit the answer."
+    ],
+    ROUND_NOT_ACTIVE: [
+      "Esta ronda já não está ativa.",
+      "This round is no longer active."
+    ]
+  };
+  return messages[error]?.[pt ? 0 : 1] ??
+    (pt ? "Ocorreu um erro na sala. Tenta novamente." : "Something went wrong in the room. Please try again.");
+}
+
+function isInvalidPlayerTokenError(error: unknown): boolean {
+  return error instanceof Error && error.message.includes("INVALID_PLAYER_TOKEN");
+}
 
 export default function RoomPage() {
   const params = useParams<{ code: string }>();
@@ -27,8 +76,13 @@ export default function RoomPage() {
   const [joined, setJoined] = useState(false);
   const [seconds, setSeconds] = useState(0);
   const socketRef = useRef<Socket | null>(null);
+  const joinSocketRef = useRef<((nickname: string) => void) | null>(null);
+  const joinNicknameRef = useRef("");
   const submittedRoundRef = useRef("");
+  const serverOffsetRef = useRef(0);
   const pt = locale === "pt";
+  const ptRef = useRef(pt);
+  ptRef.current = pt;
 
   useEffect(() => {
     const savedLocale = window.localStorage.getItem("outlier_locale");
@@ -38,92 +92,158 @@ export default function RoomPage() {
 
   useEffect(() => {
     let cancelled = false;
-    async function prepareIdentity() {
-      let token = window.localStorage.getItem(PLAYER_KEY);
-      if (!token) {
-        const response = await fetch(`${API_URL}/rooms/session`, { method: "POST", credentials: "include" });
-        const issued = response.headers.get("x-player-token");
-        const data = await response.json() as { playerToken: string | null };
-        token = issued ?? data.playerToken;
-        if (token) window.localStorage.setItem(PLAYER_KEY, token);
-      }
-      if (!token || cancelled) return;
-      const metadata = await fetch(`${API_URL}/rooms/${code}`, { credentials: "include" });
-      if (!metadata.ok) {
-        setError(pt ? "Sala não encontrada." : "Room not found.");
+    let recoveryAttempted = false;
+
+    function handleJoinAck(ack: Ack, socket: Socket, playerNickname: string) {
+      if (cancelled) return;
+      if (ack.ok) {
+        setRoom(ack.room);
+        setJoined(true);
+        setError("");
         return;
       }
-      const socket = io(API_URL, { auth: { playerToken: token }, transports: ["websocket", "polling"] });
-      socketRef.current = socket;
-      socket.on("connect", () => {
+      if (ack.error === "INVALID_PLAYER_TOKEN") {
+        void recoverSession(socket, playerNickname);
+        return;
+      }
+      setError(roomErrorMessage(ack.error, ptRef.current));
+    }
+
+    function joinSocket(socket: Socket, playerNickname: string) {
+      joinNicknameRef.current = playerNickname;
+      socket.emit("room:join", { code, nickname: playerNickname }, (ack: Ack) => {
+        handleJoinAck(ack, socket, playerNickname);
+      });
+    }
+
+    async function recoverSession(socket: Socket, playerNickname: string) {
+      if (recoveryAttempted) {
+        socket.disconnect();
         setReconnecting(false);
-        const savedNickname = window.localStorage.getItem(NICKNAME_KEY);
-        if (savedNickname && savedNickname.trim().length >= 2) {
-          socket.emit("room:join", { code, nickname: savedNickname }, (ack: Ack) => {
-            if (ack.ok) {
-              setRoom(ack.room);
-              setJoined(true);
-            } else if (ack.error === "ROOM_IN_PROGRESS") {
-              setError(pt ? "O jogo já começou." : "The game has already started.");
-            }
-          });
+        setError(roomErrorMessage("INVALID_PLAYER_TOKEN", ptRef.current));
+        return;
+      }
+      recoveryAttempted = true;
+      joinNicknameRef.current = playerNickname;
+      setError("");
+      setReconnecting(true);
+      socket.disconnect();
+      try {
+        const token = await ensurePlayerToken(true);
+        if (cancelled) return;
+        socket.auth = { playerToken: token };
+        socket.connect();
+      } catch {
+        if (cancelled) return;
+        setReconnecting(false);
+        setError(ptRef.current
+          ? "Não foi possível renovar a sessão. Verifica a ligação e tenta novamente."
+          : "Could not refresh your session. Check your connection and try again.");
+      }
+    }
+
+    async function prepareIdentity() {
+      try {
+        const token = await ensurePlayerToken();
+        if (cancelled) return;
+        const metadata = await fetch(`${API_URL}/rooms/${code}`, { credentials: "include" });
+        if (cancelled) return;
+        if (!metadata.ok) {
+          setError(roomErrorMessage("ROOM_NOT_FOUND", ptRef.current));
+          return;
         }
-      });
-      socket.on("disconnect", () => setReconnecting(true));
-      socket.on("room:state", (payload: unknown) => {
-        try {
-          const state = RoomStateSchema.parse(payload);
-          setRoom(state);
-          setLocale(state.settings.locale);
-        } catch {
-          setError(pt ? "Não foi possível sincronizar a sala." : "Could not synchronize the room.");
-        }
-      });
+        const savedNickname = window.localStorage.getItem(NICKNAME_KEY) ?? "";
+        joinNicknameRef.current = savedNickname.trim().length >= 2 ? savedNickname : "";
+        const socket = io(API_URL, {
+          auth: { playerToken: token },
+          transports: ["websocket", "polling"]
+        });
+        socketRef.current = socket;
+        joinSocketRef.current = (playerNickname) => joinSocket(socket, playerNickname);
+        socket.on("connect", () => {
+          setReconnecting(false);
+          if (joinNicknameRef.current) {
+            joinSocket(socket, joinNicknameRef.current);
+          }
+        });
+        socket.on("connect_error", (cause: Error) => {
+          if (isInvalidPlayerTokenError(cause)) {
+            void recoverSession(socket, joinNicknameRef.current);
+          } else {
+            setReconnecting(false);
+            setError(ptRef.current
+              ? "Não foi possível ligar à sala. Verifica a ligação e tenta novamente."
+              : "Could not connect to the room. Check your connection and try again.");
+          }
+        });
+        socket.on("disconnect", () => setReconnecting(true));
+        socket.on("room:state", (payload: unknown) => {
+          try {
+            const state = RoomStateSchema.parse(payload);
+            serverOffsetRef.current = Date.parse(state.serverNow) - Date.now();
+            setRoom(state);
+            setLocale(state.settings.locale);
+          } catch {
+            setError(ptRef.current ? "Não foi possível sincronizar a sala." : "Could not synchronize the room.");
+          }
+        });
+      } catch {
+        if (cancelled) return;
+        setError(ptRef.current
+          ? "Não foi possível iniciar a sessão. Tenta novamente."
+          : "Could not start your session. Please try again.");
+      }
     }
     void prepareIdentity();
     return () => {
       cancelled = true;
       socketRef.current?.disconnect();
       socketRef.current = null;
+      joinSocketRef.current = null;
     };
-  }, [code, pt]);
+  }, [code]);
 
   useEffect(() => {
     if (!room?.roundEndsAt) {
       setSeconds(0);
       return;
     }
-    const update = () => setSeconds(Math.max(0, Math.ceil((Date.parse(room.roundEndsAt!) - Date.now()) / 1000)));
+    const update = () => setSeconds(Math.max(0, Math.ceil((Date.parse(room.roundEndsAt!) - (Date.now() + serverOffsetRef.current)) / 1000)));
     update();
     const timer = window.setInterval(update, 250);
     return () => window.clearInterval(timer);
   }, [room?.roundEndsAt]);
 
   const me = useMemo(() => room?.players.find((player) => {
-    const token = typeof window === "undefined" ? null : window.localStorage.getItem(PLAYER_KEY);
+    const token = typeof window === "undefined"
+      ? null
+      : window.localStorage.getItem(PLAYER_TOKEN_STORAGE_KEY);
     return token ? token.split(".")[0] === player.playerId : false;
   }), [room]);
+  const connectedPlayers = room?.players.filter((player) => player.connected) ?? [];
+  const allConnectedPlayersSubmitted =
+    connectedPlayers.length > 0 &&
+    connectedPlayers.every((player) => player.hasSubmitted);
+  const countdownExpired = Boolean(
+    room?.roundEndsAt &&
+    seconds === 0 &&
+    Date.parse(room.roundEndsAt) <= Date.now() + serverOffsetRef.current
+  );
+  const isEvaluatingAnswers =
+    room?.phase === "ANSWERING" &&
+    (allConnectedPlayersSubmitted || countdownExpired);
 
   function join(event: FormEvent) {
     event.preventDefault();
     if (!socketRef.current || nickname.trim().length < 2) return;
     window.localStorage.setItem(NICKNAME_KEY, nickname);
-    socketRef.current.emit("room:join", { code, nickname }, (ack: Ack) => {
-      if (!ack.ok) {
-        setError(ack.error === "ROOM_IN_PROGRESS"
-          ? (pt ? "O jogo já começou." : "The game has already started.")
-          : ack.error);
-        return;
-      }
-      setRoom(ack.room);
-      setJoined(true);
-      setError("");
-    });
+    joinNicknameRef.current = nickname;
+    if (socketRef.current.connected) joinSocketRef.current?.(nickname);
   }
 
   function emit(action: "room:start" | "room:next" | "room:rematch", acknowledge?: (ack: Ack) => void) {
     socketRef.current?.emit(action, { code }, (ack: Ack) => {
-      if (!ack.ok) setError(ack.error);
+      if (!ack.ok) setError(roomErrorMessage(ack.error, pt));
       else setError("");
       acknowledge?.(ack);
     });
@@ -149,7 +269,7 @@ export default function RoomPage() {
     submittedRoundRef.current = submissionKey;
     socketRef.current.emit("room:submit", { code, round: room.currentRound, answer: draft }, (ack: Ack) => {
       if (!ack.ok) {
-        if (ack.error !== "ROUND_NOT_ACTIVE") setError(ack.error);
+        if (ack.error !== "ROUND_NOT_ACTIVE") setError(roomErrorMessage(ack.error, pt));
       }
       else setAnswer("");
     });
@@ -243,7 +363,9 @@ export default function RoomPage() {
                 <div className="surface mt-5 rounded-2xl p-5 sm:p-8">
                   <p className="text-[11px] font-bold tracking-[0.18em]" style={{ color: "var(--accent)" }}>{pt ? "SUPERA A MULTIDÃO" : "BEAT THE CROWD"}</p>
                   <h1 className="font-display mt-3 text-3xl font-bold leading-tight sm:text-4xl">{room.prompt}</h1>
-                  {me?.hasSubmitted ? (
+                  {isEvaluatingAnswers ? (
+                    <div className="mt-7 rounded-xl p-5 text-center animate-pulse" role="status" style={{ background: "var(--uncommon-bg)" }}><p className="text-sm font-bold" style={{ color: "var(--muted)" }}>{pt ? "A avaliar respostas..." : "Evaluating answers..."}</p></div>
+                  ) : me?.hasSubmitted ? (
                     <div className="mt-7 rounded-xl p-5 text-center" style={{ background: "var(--uncommon-bg)" }}><p className="text-sm font-bold" style={{ color: "var(--uncommon-fg)" }}>✓ {pt ? "Resposta bloqueada — à espera dos outros…" : "Answer locked in — waiting for others…"}</p></div>
                   ) : (
                     <form onSubmit={submitAnswer} className="mt-7">

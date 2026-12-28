@@ -154,7 +154,9 @@ export default function DailyPage() {
             <div className="flex gap-2">
               <span className="surface rounded-full px-3 py-1.5 font-mono text-xs">#{challenge.challengeNumber} · {challenge.challengeDate}</span>
               {(challenge.playerStats.currentStreak > 0) && (
-                <span className="surface rounded-full px-3 py-1.5 text-xs font-bold">🔥 {challenge.playerStats.currentStreak} {pt ? "dia" : "day"}</span>
+                <span className="surface rounded-full px-3 py-1.5 text-xs font-bold">🔥 {challenge.playerStats.currentStreak} {pt
+                  ? challenge.playerStats.currentStreak === 1 ? "dia" : "dias"
+                  : challenge.playerStats.currentStreak === 1 ? "day" : "days"}</span>
               )}
             </div>
             <span className="text-xs" style={{ color: "var(--muted)" }}>

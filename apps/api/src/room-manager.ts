@@ -7,14 +7,16 @@ import {
   SubmitRoomAnswerPayloadSchema
 } from "@outlier/contracts";
 import type {
+  ChallengeType,
   Locale,
   RoomRevealEntry,
   RoomState
 } from "@outlier/contracts";
 import { evaluateAnswer } from "@outlier/game-engine";
 import type { ChallengeCatalogEntry } from "@outlier/game-engine";
-import { eq, and, inArray } from "drizzle-orm";
+import { eq, and, inArray, isNotNull, ne } from "drizzle-orm";
 import { createDb } from "@outlier/db/client";
+import type { DbConnection } from "@outlier/db/client";
 import {
   answerAliases,
   canonicalAnswers,
@@ -27,11 +29,13 @@ import type {
   RoomStore,
   StoredRoom
 } from "./room-store.js";
+import type { HybridAnswerValidator } from "./hybrid-validator.js";
 
 export interface RoomManagerOptions {
   store: RoomStore;
   provider: ChallengeCatalogProvider;
   sessionSecret: string;
+  hybridValidator?: HybridAnswerValidator;
 }
 
 type Ack = (response: { ok: true; room: RoomState } | { ok: false; error: string }) => void;
@@ -69,14 +73,26 @@ export function createPlayerToken(secret: string, playerId = randomUUID()): stri
   return `${playerId}.${signature}`;
 }
 
-export function createPostgresChallengeProvider(databaseUrl: string): ChallengeCatalogProvider {
-  const { db, close } = createDb(databaseUrl);
+export function createPostgresChallengeProvider(
+  connection: string | DbConnection
+): ChallengeCatalogProvider {
+  const ownsConnection = typeof connection === "string";
+  const { db, close } = ownsConnection ? createDb(connection) : connection;
   return {
     async load(locale) {
       const challengeRows = await db
-        .select({ id: challenges.id, prompt: challenges.prompt })
+        .select({
+          id: challenges.id,
+          prompt: challenges.prompt,
+          type: challenges.type
+        })
         .from(challenges)
-        .where(and(eq(challenges.active, true), eq(challenges.locale, locale)));
+        .where(and(
+          eq(challenges.active, true),
+          eq(challenges.locale, locale),
+          isNotNull(challenges.slug),
+          ne(challenges.slug, "")
+        ));
       if (challengeRows.length === 0) return [];
 
       const answerRows = await db
@@ -124,16 +140,19 @@ export function createPostgresChallengeProvider(databaseUrl: string): ChallengeC
       return challengeRows.map((challenge) => ({
         id: challenge.id,
         prompt: challenge.prompt,
+        type: challenge.type as ChallengeType,
         catalog: answersByChallenge.get(challenge.id) ?? []
       }));
     },
-    close
+    ...(ownsConnection ? { close } : {})
   };
 }
 
 export class RoomManager {
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly socketPlayers = new Map<string, { code: string; playerId: string }>();
+  private readonly roomLocks = new Map<string, Promise<void>>();
+  private closed = false;
 
   constructor(
     private readonly io: Server,
@@ -185,10 +204,31 @@ export class RoomManager {
   }
 
   async close(): Promise<void> {
+    this.closed = true;
     for (const timer of this.timers.values()) clearTimeout(timer);
     this.timers.clear();
+    await Promise.all(this.roomLocks.values());
     await this.options.provider.close?.();
     await this.options.store.close?.();
+  }
+
+  private async withRoomLock<T>(code: string, operation: () => Promise<T>): Promise<T> {
+    const previous = this.roomLocks.get(code) ?? Promise.resolve();
+    let release!: () => void;
+    const current = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const queued = previous.then(() => current);
+    this.roomLocks.set(code, queued);
+    await previous;
+    try {
+      return await operation();
+    } finally {
+      release();
+      if (this.roomLocks.get(code) === queued) {
+        this.roomLocks.delete(code);
+      }
+    }
   }
 
   private playerIdFor(socket: Socket): string | null {
@@ -211,39 +251,41 @@ export class RoomManager {
         acknowledge?.({ ok: false, error: "INVALID_ROOM_JOIN" });
         return;
       }
-      const room = await this.options.store.get(parsed.data.code);
-      if (!room) {
-        acknowledge?.({ ok: false, error: "ROOM_NOT_FOUND" });
-        return;
-      }
-      let player = room.state.players.find((entry) => entry.playerId === authenticatedPlayerId);
-      if (!player) {
-        if (room.state.phase !== "LOBBY") {
-          acknowledge?.({ ok: false, error: "ROOM_IN_PROGRESS" });
+      await this.withRoomLock(parsed.data.code, async () => {
+        const room = await this.options.store.get(parsed.data.code);
+        if (!room) {
+          acknowledge?.({ ok: false, error: "ROOM_NOT_FOUND" });
           return;
         }
-        if (room.state.players.length >= 12) {
-          acknowledge?.({ ok: false, error: "ROOM_FULL" });
-          return;
+        let player = room.state.players.find((entry) => entry.playerId === authenticatedPlayerId);
+        if (!player) {
+          if (room.state.phase !== "LOBBY") {
+            acknowledge?.({ ok: false, error: "ROOM_IN_PROGRESS" });
+            return;
+          }
+          if (room.state.players.length >= 12) {
+            acknowledge?.({ ok: false, error: "ROOM_FULL" });
+            return;
+          }
+          player = {
+            playerId: authenticatedPlayerId,
+            nickname: parsed.data.nickname,
+            connected: true,
+            isHost: false,
+            score: 0,
+            hasSubmitted: false
+          };
+          room.state.players.push(player);
+        } else {
+          player.connected = true;
+          player.nickname = parsed.data.nickname;
         }
-        player = {
-          playerId: authenticatedPlayerId,
-          nickname: parsed.data.nickname,
-          connected: true,
-          isHost: false,
-          score: 0,
-          hasSubmitted: false
-        };
-        room.state.players.push(player);
-      } else {
-        player.connected = true;
-        player.nickname = parsed.data.nickname;
-      }
-      await socket.join(parsed.data.code);
-      this.socketPlayers.set(socket.id, { code: parsed.data.code, playerId: authenticatedPlayerId });
-      await this.options.store.set(room);
-      this.broadcast(room);
-      acknowledge?.({ ok: true, room: publicState(room) });
+        await socket.join(parsed.data.code);
+        this.socketPlayers.set(socket.id, { code: parsed.data.code, playerId: authenticatedPlayerId });
+        await this.options.store.set(room);
+        this.broadcast(room);
+        acknowledge?.({ ok: true, room: publicState(room) });
+      });
     });
 
     socket.on("room:leave", async (payload: unknown, acknowledge?: Ack) => {
@@ -254,14 +296,16 @@ export class RoomManager {
       const code = typeof payload === "object" && payload !== null && "code" in payload
         ? String((payload as { code: unknown }).code).trim().toUpperCase()
         : "";
-      const room = await this.options.store.get(code);
-      if (!room) {
-        acknowledge?.({ ok: false, error: "ROOM_NOT_FOUND" });
-        return;
-      }
-      await this.leaveRoom(socket, room, authenticatedPlayerId, true);
-      await socket.leave(code);
-      acknowledge?.({ ok: true, room: publicState(room) });
+      await this.withRoomLock(code, async () => {
+        const room = await this.options.store.get(code);
+        if (!room) {
+          acknowledge?.({ ok: false, error: "ROOM_NOT_FOUND" });
+          return;
+        }
+        await this.leaveRoom(socket, room, authenticatedPlayerId, true);
+        await socket.leave(code);
+        acknowledge?.({ ok: true, room: publicState(room) });
+      });
     });
 
     socket.on("disconnect", () => {
@@ -275,36 +319,38 @@ export class RoomManager {
       const code = typeof payload === "object" && payload !== null && "code" in payload
         ? String((payload as { code: unknown }).code).trim().toUpperCase()
         : "";
-      const room = await this.options.store.get(code);
-      if (!room) {
-        acknowledge?.({ ok: false, error: "ROOM_NOT_FOUND" });
-        return;
-      }
-      if (room.state.hostPlayerId !== authenticatedPlayerId) {
-        acknowledge?.({ ok: false, error: "HOST_ONLY" });
-        return;
-      }
-      if (room.state.phase !== "LOBBY") {
-        acknowledge?.({ ok: false, error: "ROOM_NOT_IN_LOBBY" });
-        return;
-      }
-      if (room.state.players.filter((player) => player.connected).length < 2) {
-        acknowledge?.({ ok: false, error: "NEED_TWO_PLAYERS" });
-        return;
-      }
-      const challenges = await this.options.provider.load(room.state.settings.locale);
-      if (challenges.length === 0) {
-        acknowledge?.({ ok: false, error: "NO_CHALLENGES" });
-        return;
-      }
-      const shuffled = shuffle(challenges);
-      room.state.totalRounds = Math.min(room.state.settings.totalRounds, shuffled.length);
-      room.state.settings.totalRounds = room.state.totalRounds;
-      room.challenges = shuffled.slice(0, room.state.totalRounds);
-      room.challengeIndex = 0;
-      room.submissions = {};
-      await this.startRound(room);
-      acknowledge?.({ ok: true, room: publicState(room) });
+      await this.withRoomLock(code, async () => {
+        const room = await this.options.store.get(code);
+        if (!room) {
+          acknowledge?.({ ok: false, error: "ROOM_NOT_FOUND" });
+          return;
+        }
+        if (room.state.hostPlayerId !== authenticatedPlayerId) {
+          acknowledge?.({ ok: false, error: "HOST_ONLY" });
+          return;
+        }
+        if (room.state.phase !== "LOBBY") {
+          acknowledge?.({ ok: false, error: "ROOM_NOT_IN_LOBBY" });
+          return;
+        }
+        if (room.state.players.filter((player) => player.connected).length < 2) {
+          acknowledge?.({ ok: false, error: "NEED_TWO_PLAYERS" });
+          return;
+        }
+        const challenges = await this.options.provider.load(room.state.settings.locale);
+        if (challenges.length === 0) {
+          acknowledge?.({ ok: false, error: "NO_CHALLENGES" });
+          return;
+        }
+        const shuffled = shuffle(challenges);
+        room.state.totalRounds = Math.min(room.state.settings.totalRounds, shuffled.length);
+        room.state.settings.totalRounds = room.state.totalRounds;
+        room.challenges = shuffled.slice(0, room.state.totalRounds);
+        room.challengeIndex = 0;
+        room.submissions = {};
+        await this.startRound(room);
+        acknowledge?.({ ok: true, room: publicState(room) });
+      });
     });
 
     socket.on("room:submit", async (payload: unknown, acknowledge?: Ack) => {
@@ -313,104 +359,112 @@ export class RoomManager {
         acknowledge?.({ ok: false, error: "INVALID_ROOM_ANSWER" });
         return;
       }
-      const room = await this.options.store.get(parsed.data.code);
-      if (!room) {
-        acknowledge?.({ ok: false, error: "ROOM_NOT_FOUND" });
-        return;
-      }
-      if (room.state.phase !== "ANSWERING" || parsed.data.round !== room.state.currentRound) {
-        acknowledge?.({ ok: false, error: "ROUND_NOT_ACTIVE" });
-        return;
-      }
-      const player = room.state.players.find((entry) => entry.playerId === authenticatedPlayerId);
-      if (!player || !player.connected) {
-        acknowledge?.({ ok: false, error: "PLAYER_NOT_IN_ROOM" });
-        return;
-      }
-      if (!player.hasSubmitted) {
-        player.hasSubmitted = true;
-        room.submissions[authenticatedPlayerId] ??= {};
-        room.submissions[authenticatedPlayerId]![room.state.currentRound] = parsed.data.answer;
-        await this.options.store.set(room);
-        this.broadcast(room);
-      }
-      if (room.state.players.filter((entry) => entry.connected).every((entry) => entry.hasSubmitted)) {
-        await this.reveal(room);
-      }
-      acknowledge?.({ ok: true, room: publicState(room) });
+      await this.withRoomLock(parsed.data.code, async () => {
+        const room = await this.options.store.get(parsed.data.code);
+        if (!room) {
+          acknowledge?.({ ok: false, error: "ROOM_NOT_FOUND" });
+          return;
+        }
+        if (room.state.phase !== "ANSWERING" || parsed.data.round !== room.state.currentRound) {
+          acknowledge?.({ ok: false, error: "ROUND_NOT_ACTIVE" });
+          return;
+        }
+        const player = room.state.players.find((entry) => entry.playerId === authenticatedPlayerId);
+        if (!player || !player.connected) {
+          acknowledge?.({ ok: false, error: "PLAYER_NOT_IN_ROOM" });
+          return;
+        }
+        if (!player.hasSubmitted) {
+          player.hasSubmitted = true;
+          room.submissions[authenticatedPlayerId] ??= {};
+          room.submissions[authenticatedPlayerId]![room.state.currentRound] = parsed.data.answer;
+          await this.options.store.set(room);
+          this.broadcast(room);
+        }
+        if (room.state.players.filter((entry) => entry.connected).every((entry) => entry.hasSubmitted)) {
+          await this.reveal(room, room.state.currentRound);
+        }
+        acknowledge?.({ ok: true, room: publicState(room) });
+      });
     });
 
     socket.on("room:next", async (payload: unknown, acknowledge?: Ack) => {
       const code = typeof payload === "object" && payload !== null && "code" in payload
         ? String((payload as { code: unknown }).code).trim().toUpperCase()
         : "";
-      const room = await this.options.store.get(code);
-      if (!room) {
-        acknowledge?.({ ok: false, error: "ROOM_NOT_FOUND" });
-        return;
-      }
-      if (room.state.hostPlayerId !== authenticatedPlayerId) {
-        acknowledge?.({ ok: false, error: "HOST_ONLY" });
-        return;
-      }
-      if (room.state.phase !== "REVEAL") {
-        acknowledge?.({ ok: false, error: "NOT_IN_REVEAL" });
-        return;
-      }
-      if (room.state.currentRound >= room.state.totalRounds) {
-        room.state.phase = "FINISHED";
-        room.state.roundEndsAt = null;
-        room.state.prompt = null;
-        await this.options.store.set(room);
-        this.broadcast(room);
-      } else {
-        room.challengeIndex += 1;
-        await this.startRound(room);
-      }
-      acknowledge?.({ ok: true, room: publicState(room) });
+      await this.withRoomLock(code, async () => {
+        const room = await this.options.store.get(code);
+        if (!room) {
+          acknowledge?.({ ok: false, error: "ROOM_NOT_FOUND" });
+          return;
+        }
+        if (room.state.hostPlayerId !== authenticatedPlayerId) {
+          acknowledge?.({ ok: false, error: "HOST_ONLY" });
+          return;
+        }
+        if (room.state.phase !== "REVEAL") {
+          acknowledge?.({ ok: false, error: "NOT_IN_REVEAL" });
+          return;
+        }
+        if (room.state.currentRound >= room.state.totalRounds) {
+          room.state.phase = "FINISHED";
+          room.state.roundEndsAt = null;
+          room.state.prompt = null;
+          await this.options.store.set(room);
+          this.broadcast(room);
+        } else {
+          room.challengeIndex += 1;
+          await this.startRound(room);
+        }
+        acknowledge?.({ ok: true, room: publicState(room) });
+      });
     });
 
     socket.on("room:rematch", async (payload: unknown, acknowledge?: Ack) => {
       const code = typeof payload === "object" && payload !== null && "code" in payload
         ? String((payload as { code: unknown }).code).trim().toUpperCase()
         : "";
-      const room = await this.options.store.get(code);
-      if (!room) {
-        acknowledge?.({ ok: false, error: "ROOM_NOT_FOUND" });
-        return;
-      }
-      if (room.state.hostPlayerId !== authenticatedPlayerId) {
-        acknowledge?.({ ok: false, error: "HOST_ONLY" });
-        return;
-      }
-      if (room.state.phase !== "FINISHED") {
-        acknowledge?.({ ok: false, error: "NOT_FINISHED" });
-        return;
-      }
-      for (const player of room.state.players) {
-        player.score = 0;
-        player.hasSubmitted = false;
-      }
-      room.state.phase = "LOBBY";
-      room.state.currentRound = 0;
-      room.state.prompt = null;
-      room.state.roundEndsAt = null;
-      room.state.reveal = null;
-      room.submissions = {};
-      await this.options.store.set(room);
-      this.broadcast(room);
-      acknowledge?.({ ok: true, room: publicState(room) });
+      await this.withRoomLock(code, async () => {
+        const room = await this.options.store.get(code);
+        if (!room) {
+          acknowledge?.({ ok: false, error: "ROOM_NOT_FOUND" });
+          return;
+        }
+        if (room.state.hostPlayerId !== authenticatedPlayerId) {
+          acknowledge?.({ ok: false, error: "HOST_ONLY" });
+          return;
+        }
+        if (room.state.phase !== "FINISHED") {
+          acknowledge?.({ ok: false, error: "NOT_FINISHED" });
+          return;
+        }
+        for (const player of room.state.players) {
+          player.score = 0;
+          player.hasSubmitted = false;
+        }
+        room.state.phase = "LOBBY";
+        room.state.currentRound = 0;
+        room.state.prompt = null;
+        room.state.roundEndsAt = null;
+        room.state.reveal = null;
+        room.submissions = {};
+        await this.options.store.set(room);
+        this.broadcast(room);
+        acknowledge?.({ ok: true, room: publicState(room) });
+      });
     });
   }
 
   private async disconnectPlayer(code: string, playerId: string): Promise<void> {
-    const stillConnected = [...this.socketPlayers.values()].some(
-      (mapping) => mapping.code === code && mapping.playerId === playerId
-    );
-    if (stillConnected) return;
-    const room = await this.options.store.get(code);
-    if (!room) return;
-    await this.leaveRoom(null, room, playerId, false);
+    await this.withRoomLock(code, async () => {
+      const stillConnected = [...this.socketPlayers.values()].some(
+        (mapping) => mapping.code === code && mapping.playerId === playerId
+      );
+      if (stillConnected) return;
+      const room = await this.options.store.get(code);
+      if (!room) return;
+      await this.leaveRoom(null, room, playerId, false);
+    });
   }
 
   private async leaveRoom(
@@ -458,72 +512,131 @@ export class RoomManager {
     for (const player of room.state.players) player.hasSubmitted = false;
     await this.options.store.set(room);
     this.broadcast(room);
-    this.setRoundTimer(room.state.code, room.state.currentRound);
+    this.setRoundTimer(
+      room.state.code,
+      room.state.currentRound,
+      room.state.roundEndsAt
+    );
   }
 
-  private setRoundTimer(code: string, round: number): void {
+  private setRoundTimer(code: string, round: number, roundEndsAt: string | null): void {
     const previous = this.timers.get(code);
     if (previous) clearTimeout(previous);
-    void this.options.store.get(code).then((room) => {
-      if (!room) return;
-      const delay = new Date(room.state.roundEndsAt ?? 0).getTime() - Date.now();
-      const timer = setTimeout(() => {
-        void this.options.store.get(code).then((latest) => {
-          if (!latest || latest.state.phase !== "ANSWERING" || latest.state.currentRound !== round) return;
-          void this.reveal(latest);
-        });
-      }, Math.max(0, delay));
-      this.timers.set(code, timer);
-    });
+    this.timers.delete(code);
+    if (this.closed || !roundEndsAt) return;
+    const delay = Date.parse(roundEndsAt) - Date.now();
+    const timer = setTimeout(() => {
+      if (this.timers.get(code) === timer) this.timers.delete(code);
+      if (this.closed) return;
+      void this.withRoomLock(code, async () => {
+        if (this.closed) return;
+        const room = await this.options.store.get(code);
+        if (!room) return;
+        await this.reveal(room, round);
+      });
+    }, Math.max(0, delay));
+    this.timers.set(code, timer);
   }
 
-  private async reveal(room: StoredRoom): Promise<void> {
+  private async reveal(room: StoredRoom, round: number): Promise<void> {
+    if (
+      this.closed ||
+      room.state.phase !== "ANSWERING" ||
+      room.state.currentRound !== round
+    ) {
+      return;
+    }
     const challenge = room.challenges[room.challengeIndex];
     if (!challenge) return;
     const previous = this.timers.get(room.state.code);
     if (previous) clearTimeout(previous);
     this.timers.delete(room.state.code);
 
-    const canonicalCounts: Record<string, number> = {};
-    const entries: RoomRevealEntry[] = [];
-    for (const player of room.state.players) {
+    const resolvedWithCatalog = await Promise.all(room.state.players.map(async (player): Promise<{
+      entry: RoomRevealEntry;
+      catalog: ChallengeCatalogEntry[];
+    }> => {
       const rawText = room.submissions[player.playerId]?.[room.state.currentRound] ?? "";
       if (!rawText) {
-        entries.push({
+        return {
+          entry: {
+            playerId: player.playerId,
+            nickname: player.nickname,
+            rawText: "",
+            valid: false,
+            canonicalAnswerId: null,
+            displayName: null,
+            matchType: "none",
+            estimatedProbability: 0,
+            tier: "INVALID",
+            collided: false,
+            collidedWith: [],
+            roundScore: 0
+          } satisfies RoomRevealEntry,
+          catalog: challenge.catalog
+        };
+      }
+      const result = this.options.hybridValidator
+        ? await this.options.hybridValidator.validate({
+            challengeId: challenge.id,
+            locale: room.state.settings.locale,
+            prompt: challenge.prompt,
+            challengeType: challenge.type === "closed" ? "closed" : "open",
+            playerId: player.playerId,
+            rawText,
+            catalog: challenge.catalog
+          })
+        : {
+            evaluation: evaluateAnswer(
+              rawText,
+              room.state.settings.locale,
+              challenge.catalog
+            ),
+            catalog: challenge.catalog
+          };
+      const evaluation = result.evaluation;
+      return {
+        entry: {
           playerId: player.playerId,
           nickname: player.nickname,
-          rawText: "",
-          valid: false,
-          canonicalAnswerId: null,
-          displayName: null,
-          matchType: "none",
-          estimatedProbability: 0,
-          tier: "INVALID",
+          rawText,
+          valid: evaluation.valid,
+          canonicalAnswerId: evaluation.canonicalAnswerId,
+          displayName: evaluation.displayName,
+          matchType: evaluation.matchType,
+          estimatedProbability: evaluation.estimatedProbability,
+          tier: evaluation.tier,
           collided: false,
           collidedWith: [],
-          roundScore: 0
-        });
-        continue;
+          roundScore: evaluation.score
+        } satisfies RoomRevealEntry,
+        catalog: result.catalog
+      };
+    }));
+
+    const mergedCatalog = new Map<string, ChallengeCatalogEntry>();
+    for (const result of resolvedWithCatalog) {
+      for (const answer of result.catalog) {
+        const existing = mergedCatalog.get(answer.canonicalAnswerId);
+        mergedCatalog.set(
+          answer.canonicalAnswerId,
+          existing
+            ? {
+                ...answer,
+                aliases: [...new Set([...existing.aliases, ...answer.aliases])]
+              }
+            : answer
+        );
       }
-      const evaluation = evaluateAnswer(rawText, room.state.settings.locale, challenge.catalog);
-      if (evaluation.valid && evaluation.canonicalAnswerId) {
-        canonicalCounts[evaluation.canonicalAnswerId] =
-          (canonicalCounts[evaluation.canonicalAnswerId] ?? 0) + 1;
+    }
+    challenge.catalog = [...mergedCatalog.values()];
+    const entries = resolvedWithCatalog.map(({ entry }) => entry);
+    const canonicalCounts: Record<string, number> = {};
+    for (const entry of entries) {
+      if (entry.valid && entry.canonicalAnswerId) {
+        canonicalCounts[entry.canonicalAnswerId] =
+          (canonicalCounts[entry.canonicalAnswerId] ?? 0) + 1;
       }
-      entries.push({
-        playerId: player.playerId,
-        nickname: player.nickname,
-        rawText,
-        valid: evaluation.valid,
-        canonicalAnswerId: evaluation.canonicalAnswerId,
-        displayName: evaluation.displayName,
-        matchType: evaluation.matchType,
-        estimatedProbability: evaluation.estimatedProbability,
-        tier: evaluation.tier,
-        collided: false,
-        collidedWith: [],
-        roundScore: evaluation.score
-      });
     }
 
     for (const entry of entries) {

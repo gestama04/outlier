@@ -1,5 +1,6 @@
 import Redis from "ioredis";
 import type {
+  ChallengeType,
   Locale,
   RoomState
 } from "@outlier/contracts";
@@ -9,6 +10,7 @@ export interface RoomChallenge {
   id: string;
   prompt: string;
   catalog: ChallengeCatalogEntry[];
+  type?: ChallengeType;
 }
 
 export interface ChallengeCatalogProvider {

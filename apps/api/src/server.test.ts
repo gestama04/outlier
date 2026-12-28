@@ -1,9 +1,16 @@
 import { createHash, randomUUID } from "node:crypto";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Locale } from "@outlier/contracts";
+import { normalizeAnswer } from "@outlier/game-engine";
 import type { ChallengeCatalogEntry } from "@outlier/game-engine";
+import type { AiJudge, AiJudgeDecision } from "./ai-judge.js";
+import { createPlayerToken } from "./room-manager.js";
 import { createServer } from "./server.js";
 import type { ServerDependencies } from "./server.js";
+import type {
+  AiJudgeCache,
+  HybridAnswerCatalog
+} from "./hybrid-validator.js";
 import type {
   DailyChallenge,
   DailyStore,
@@ -45,10 +52,11 @@ const catalog: ChallengeCatalogEntry[] = [
   }
 ];
 
-class MemoryDailyStore implements DailyStore {
+class MemoryDailyStore implements DailyStore, HybridAnswerCatalog {
   private readonly players = new Map<string, string>();
   private readonly submissions: StoredDailySubmission[] = [];
   private readonly challenges = new Map<string, DailyChallenge>();
+  private readonly answerCatalog = structuredClone(catalog);
 
   seedPlayDate(playerId: string, date: string) {
     const existing = this.submissions.find((submission) => submission.playerId === playerId);
@@ -101,8 +109,63 @@ class MemoryDailyStore implements DailyStore {
     return this.challenges.get(id) ?? null;
   }
 
-  async getCatalog() {
-    return catalog;
+  async getCatalog(challengeId?: string, _locale?: Locale) {
+    if (challengeId && challengeId !== "550e8400-e29b-41d4-a716-446655440010") {
+      return [];
+    }
+    return structuredClone(this.answerCatalog);
+  }
+
+  async addAlias(
+    canonicalAnswerId: string,
+    locale: Locale,
+    alias: string
+  ) {
+    const entry = this.answerCatalog.find(
+      (candidate) => candidate.canonicalAnswerId === canonicalAnswerId
+    );
+    if (!entry) throw new Error("Missing canonical answer");
+    const normalized = normalizeAnswer(alias, locale).normalized;
+    if (
+      !entry.aliases.some(
+        (value) => normalizeAnswer(value, locale).normalized === normalized
+      )
+    ) {
+      entry.aliases.push(alias);
+    }
+  }
+
+  async addAiAnswer(input: {
+    challengeId: string;
+    locale: Locale;
+    normalizedText: string;
+    displayName: string;
+    priorWeight: number;
+    valid: boolean;
+  }) {
+    const existing = this.answerCatalog.find((entry) =>
+      [entry.displayName, ...entry.aliases].some(
+        (value) =>
+          normalizeAnswer(value, input.locale).normalized === input.normalizedText
+      )
+    );
+    if (existing) return existing.canonicalAnswerId;
+    const id = randomUUID();
+    const normalizedDisplay = normalizeAnswer(
+      input.displayName,
+      input.locale
+    ).normalized;
+    this.answerCatalog.push({
+      canonicalAnswerId: id,
+      displayName: input.displayName,
+      aliases:
+        input.valid && normalizedDisplay !== input.normalizedText
+          ? [input.normalizedText]
+          : [],
+      valid: input.valid,
+      priorWeight: input.priorWeight
+    });
+    return id;
   }
 
   async getSubmissionByRequest(playerId: string, requestId: string) {
@@ -227,16 +290,42 @@ function createMemoryRateLimiter(limit = 20) {
   };
 }
 
+function createMemoryAiJudgeCache(): AiJudgeCache {
+  const values = new Map<string, string>();
+  const counts = new Map<string, number>();
+  return {
+    async get(key) {
+      return values.get(key) ?? null;
+    },
+    async set(key, value) {
+      values.set(key, value);
+    },
+    async consume(playerId) {
+      const count = (counts.get(playerId) ?? 0) + 1;
+      counts.set(playerId, count);
+      return count <= 15;
+    }
+  };
+}
+
 function createTestDependencies(
   store = new MemoryDailyStore(),
-  rateLimiter = createMemoryRateLimiter()
+  rateLimiter = createMemoryRateLimiter(),
+  aiJudge?: AiJudge
 ): ServerDependencies {
   return {
     store,
     rateLimiter,
     catalogCache: { getOrLoad: (_key, loader) => loader() },
     sessionSecret: "test-session-secret",
-    now: () => new Date(`${testDate}T12:00:00.000Z`)
+    now: () => new Date(`${testDate}T12:00:00.000Z`),
+    ...(aiJudge
+      ? {
+          hybridCatalog: store,
+          aiJudge,
+          aiJudgeCache: createMemoryAiJudgeCache()
+        }
+      : {})
   };
 }
 
@@ -315,6 +404,27 @@ describe("API routes", () => {
     expect(response.json()).toEqual({ error: "Invalid room join data" });
   });
 
+  it("preserves cookie-authenticated identity when creating a room", async () => {
+    const playerToken = createPlayerToken("test-session-secret");
+    const response = await getApp().inject({
+      method: "POST",
+      url: "/rooms",
+      headers: {
+        cookie: `outlier_player=${encodeURIComponent(playerToken)}`
+      },
+      payload: {
+        nickname: "Cookie Player",
+        locale: "en",
+        totalRounds: 1,
+        roundDurationSec: 15
+      }
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.headers["x-player-token"]).toBeUndefined();
+    expect(response.json().room.hostPlayerId).toBe(playerToken.split(".")[0]);
+  });
+
   it("returns today's localized challenge and issues a signed player identity", async () => {
     const { response, token } = await getDaily("pt");
     expect(response.json()).toMatchObject({
@@ -343,6 +453,40 @@ describe("API routes", () => {
     expect(response.headers["access-control-expose-headers"]).toContain(
       "x-player-token"
     );
+  });
+
+  it("allows comma-separated web origins", async () => {
+    const previousOrigin = process.env.WEB_ORIGIN;
+    process.env.WEB_ORIGIN = "http://localhost:3000, https://web.example";
+    const configuredApp = createServer(createTestDependencies(new MemoryDailyStore()));
+    try {
+      await configuredApp.ready();
+      const response = await configuredApp.inject({
+        method: "GET",
+        url: "/health",
+        headers: { origin: "https://web.example" }
+      });
+      expect(response.headers["access-control-allow-origin"]).toBe(
+        "https://web.example"
+      );
+    } finally {
+      await configuredApp.close();
+      if (previousOrigin === undefined) {
+        delete process.env.WEB_ORIGIN;
+      } else {
+        process.env.WEB_ORIGIN = previousOrigin;
+      }
+    }
+  });
+
+  it("marks cookies Secure when HTTPS is forwarded by the proxy", async () => {
+    const response = await getApp().inject({
+      method: "GET",
+      url: "/daily",
+      headers: { "x-forwarded-proto": "https" }
+    });
+
+    expect(response.headers["set-cookie"]).toContain("; Secure");
   });
 
   it.each([
@@ -394,6 +538,90 @@ describe("API routes", () => {
       tier: "INVALID",
       valid: false
     });
+  });
+
+  it("uses the mocked AI judge to learn a valid daily answer and reuse it", async () => {
+    const judge: AiJudge = {
+      judge: vi.fn().mockResolvedValue({
+        decision: "new_valid",
+        matchedCanonicalId: null,
+        canonicalDisplayName: "Charango",
+        estimatedPriorTier: "OUTLIER",
+        reason: "valid instrument"
+      } satisfies AiJudgeDecision)
+    };
+    const aiApp = createServer(createTestDependencies(store, undefined, judge));
+    await aiApp.ready();
+    try {
+      const firstChallenge = await aiApp.inject({ method: "GET", url: "/daily" });
+      const firstToken = firstChallenge.headers["x-player-token"] as string;
+      const first = await aiApp.inject({
+        method: "POST",
+        url: "/daily/submit",
+        headers: { "x-player-token": firstToken },
+        payload: {
+          dailyChallengeId: dailyId,
+          answer: "charango",
+          requestId: randomUUID()
+        }
+      });
+      expect(first.statusCode).toBe(200);
+      expect(first.json().evaluation).toMatchObject({
+        valid: true,
+        matchType: "ai_learned",
+        tier: "OUTLIER"
+      });
+      expect(first.json().evaluation.score).toBeGreaterThan(0);
+
+      const secondChallenge = await aiApp.inject({ method: "GET", url: "/daily" });
+      const secondToken = secondChallenge.headers["x-player-token"] as string;
+      const second = await aiApp.inject({
+        method: "POST",
+        url: "/daily/submit",
+        headers: { "x-player-token": secondToken },
+        payload: {
+          dailyChallengeId: dailyId,
+          answer: "Charango",
+          requestId: randomUUID()
+        }
+      });
+      expect(second.statusCode).toBe(200);
+      expect(second.json().evaluation.valid).toBe(true);
+      expect(judge.judge).toHaveBeenCalledTimes(1);
+    } finally {
+      await aiApp.close();
+    }
+  });
+
+  it("keeps daily submission graceful when the judge fails", async () => {
+    const judge: AiJudge = {
+      judge: vi.fn().mockRejectedValue(new Error("timeout"))
+    };
+    const aiApp = createServer(createTestDependencies(store, undefined, judge));
+    await aiApp.ready();
+    try {
+      const challenge = await aiApp.inject({ method: "GET", url: "/daily" });
+      const response = await aiApp.inject({
+        method: "POST",
+        url: "/daily/submit",
+        headers: {
+          "x-player-token": challenge.headers["x-player-token"] as string
+        },
+        payload: {
+          dailyChallengeId: dailyId,
+          answer: "unlisted thing",
+          requestId: randomUUID()
+        }
+      });
+      expect(response.statusCode).toBe(200);
+      expect(response.json().evaluation).toMatchObject({
+        valid: false,
+        tier: "INVALID",
+        canonicalAnswerId: null
+      });
+    } finally {
+      await aiApp.close();
+    }
   });
 
   it("returns the frozen submission for a repeated request id", async () => {

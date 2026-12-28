@@ -85,7 +85,7 @@ describe("shared evaluation schemas", () => {
     expect(RarityTierSchema.safeParse("RARE").success).toBe(false);
   });
 
-  it.each(["exact", "normalized", "fuzzy", "none"])(
+  it.each(["exact", "normalized", "alias", "fuzzy", "ai_learned", "none"])(
     "accepts match type %s",
     (matchType) => {
       expect(AnswerMatchTypeSchema.parse(matchType)).toBe(matchType);

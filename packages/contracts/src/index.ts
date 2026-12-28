@@ -18,7 +18,9 @@ export const RarityTierSchema = z.enum([
 export const AnswerMatchTypeSchema = z.enum([
   "exact",
   "normalized",
+  "alias",
   "fuzzy",
+  "ai_learned",
   "none"
 ]);
 

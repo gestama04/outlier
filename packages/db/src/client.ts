@@ -11,3 +11,5 @@ export function createDb(databaseUrl: string) {
     close: () => client.end()
   };
 }
+
+export type DbConnection = ReturnType<typeof createDb>;

@@ -216,7 +216,7 @@ export function resolveAnswer(
   let closestEntries: ChallengeCatalogEntry[] = [];
 
   for (const candidate of candidates) {
-    if (candidate.lookupKey.length < 5) {
+    if (!candidate.entry.valid || candidate.lookupKey.length < 5) {
       continue;
     }
     const distance = damerauLevenshtein(lookupKey, candidate.lookupKey);

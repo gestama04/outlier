@@ -232,6 +232,56 @@ describe("resolveAnswer", () => {
     });
   });
 
+  it("does not fuzzy-match a negative-cache entry", () => {
+    const entries = [
+      {
+        canonicalAnswerId: "valid-answer",
+        displayName: "Planet Venus",
+        aliases: [],
+        valid: true,
+        priorWeight: 1
+      },
+      {
+        canonicalAnswerId: "invalid-answer",
+        displayName: "Planet Mars",
+        aliases: [],
+        valid: false,
+        priorWeight: 0
+      }
+    ];
+
+    expect(resolveAnswer("planet marz", "en", entries)).toMatchObject({
+      matched: false,
+      canonicalAnswerId: null,
+      matchType: "none"
+    });
+  });
+
+  it("matches negative-cache entries exactly and diacritic-insensitively", () => {
+    const entries = [
+      {
+        canonicalAnswerId: "invalid-answer",
+        displayName: "Açúcar",
+        aliases: [],
+        valid: false,
+        priorWeight: 0
+      }
+    ];
+
+    expect(resolveAnswer("Açúcar", "pt", entries)).toMatchObject({
+      matched: true,
+      valid: false,
+      canonicalAnswerId: "invalid-answer",
+      matchType: "exact"
+    });
+    expect(resolveAnswer("Acucar", "pt", entries)).toMatchObject({
+      matched: true,
+      valid: false,
+      canonicalAnswerId: "invalid-answer",
+      matchType: "normalized"
+    });
+  });
+
   it("returns none for unknown answers", () => {
     expect(resolveAnswer("planet mars", "en", catalog)).toMatchObject({
       matched: false,

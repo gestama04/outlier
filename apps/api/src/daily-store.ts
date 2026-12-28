@@ -4,6 +4,7 @@ import { ChallengeTypeSchema, LocaleSchema } from "@outlier/contracts";
 import type { ChallengeType, Locale } from "@outlier/contracts";
 import type { ChallengeCatalogEntry } from "@outlier/game-engine";
 import { createDb } from "@outlier/db/client";
+import type { DbConnection } from "@outlier/db/client";
 import {
   answerAliases,
   canonicalAnswers,
@@ -84,8 +85,11 @@ export interface DailyStore {
   close?(): Promise<void>;
 }
 
-export function createPostgresDailyStore(databaseUrl: string): DailyStore {
-  const { db, close } = createDb(databaseUrl);
+export function createPostgresDailyStore(
+  connection: string | DbConnection
+): DailyStore {
+  const ownsConnection = typeof connection === "string";
+  const { db, close } = ownsConnection ? createDb(connection) : connection;
 
   async function findChallenge(
     dailyChallengeId: string
@@ -175,7 +179,10 @@ export function createPostgresDailyStore(databaseUrl: string): DailyStore {
       const slugs = [
         ...new Map(
           candidates
-            .filter((candidate) => candidate.slug !== null)
+            .filter(
+              (candidate) =>
+                candidate.slug !== null && candidate.slug.trim() !== ""
+            )
             .map((candidate) => [candidate.slug!, candidate])
         ).keys()
       ].sort();
@@ -395,6 +402,6 @@ export function createPostgresDailyStore(databaseUrl: string): DailyStore {
       return byDailyChallenge;
     },
 
-    close
+    ...(ownsConnection ? { close } : {})
   };
 }

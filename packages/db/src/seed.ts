@@ -156,30 +156,30 @@ const challengeData: BilingualChallenge[] = [
     en: {
       prompt: "Chemical element on the periodic table",
       answers: [
-        { text: "Oxygen", valid: true, priorWeight: 90 },
-        { text: "Hydrogen", valid: true, priorWeight: 76 },
-        { text: "Carbon", valid: true, priorWeight: 65 },
-        { text: "Iron", valid: true, priorWeight: 55 },
-        { text: "Gold", valid: true, priorWeight: 46 },
-        { text: "Silver", valid: true, priorWeight: 40 },
-        { text: "Copper", valid: true, priorWeight: 34 },
-        { text: "Sodium", aliases: ["Sodium (Na)"], valid: true, priorWeight: 28 },
-        { text: "Helium", valid: true, priorWeight: 22 },
-        { text: "Uranium", valid: true, priorWeight: 16 },
-        { text: "Nitrogen", valid: true, priorWeight: 14 },
-        { text: "Calcium", valid: true, priorWeight: 12 },
-        { text: "Silicon", valid: true, priorWeight: 10 },
-        { text: "Chlorine", valid: true, priorWeight: 9 },
-        { text: "Zinc", valid: true, priorWeight: 8 },
-        { text: "Lead", valid: true, priorWeight: 7 },
-        { text: "Tin", valid: true, priorWeight: 6 },
-        { text: "Phosphorus", valid: true, priorWeight: 5 },
-        { text: "Sulfur", aliases: ["Sulphur"], valid: true, priorWeight: 4 },
-        { text: "Magnesium", valid: true, priorWeight: 3 },
-        { text: "Potassium", valid: true, priorWeight: 3 },
-        { text: "Lithium", valid: true, priorWeight: 2 },
-        { text: "Platinum", valid: true, priorWeight: 2 },
-        { text: "Neon", valid: true, priorWeight: 1 },
+        { text: "Oxygen", aliases: ["O"], valid: true, priorWeight: 90 },
+        { text: "Hydrogen", aliases: ["H"], valid: true, priorWeight: 76 },
+        { text: "Carbon", aliases: ["C"], valid: true, priorWeight: 65 },
+        { text: "Iron", aliases: ["Fe"], valid: true, priorWeight: 55 },
+        { text: "Gold", aliases: ["Au"], valid: true, priorWeight: 46 },
+        { text: "Silver", aliases: ["Ag"], valid: true, priorWeight: 40 },
+        { text: "Copper", aliases: ["Cu"], valid: true, priorWeight: 34 },
+        { text: "Sodium", aliases: ["Sodium (Na)", "Na"], valid: true, priorWeight: 28 },
+        { text: "Helium", aliases: ["He"], valid: true, priorWeight: 22 },
+        { text: "Uranium", aliases: ["U"], valid: true, priorWeight: 16 },
+        { text: "Nitrogen", aliases: ["N"], valid: true, priorWeight: 14 },
+        { text: "Calcium", aliases: ["Ca"], valid: true, priorWeight: 12 },
+        { text: "Silicon", aliases: ["Si"], valid: true, priorWeight: 10 },
+        { text: "Chlorine", aliases: ["Cl"], valid: true, priorWeight: 9 },
+        { text: "Zinc", aliases: ["Zn"], valid: true, priorWeight: 8 },
+        { text: "Lead", aliases: ["Pb"], valid: true, priorWeight: 7 },
+        { text: "Tin", aliases: ["Sn"], valid: true, priorWeight: 6 },
+        { text: "Phosphorus", aliases: ["P"], valid: true, priorWeight: 5 },
+        { text: "Sulfur", aliases: ["Sulphur", "S"], valid: true, priorWeight: 4 },
+        { text: "Magnesium", aliases: ["Mg"], valid: true, priorWeight: 3 },
+        { text: "Potassium", aliases: ["K"], valid: true, priorWeight: 3 },
+        { text: "Lithium", aliases: ["Li"], valid: true, priorWeight: 2 },
+        { text: "Platinum", aliases: ["Pt"], valid: true, priorWeight: 2 },
+        { text: "Neon", aliases: ["Ne"], valid: true, priorWeight: 1 },
         { text: "Water", valid: false, priorWeight: 0 },
         { text: "Air", valid: false, priorWeight: 0 }
       ]
@@ -187,30 +187,30 @@ const challengeData: BilingualChallenge[] = [
     pt: {
       prompt: "Elemento químico da tabela periódica",
       answers: [
-        { text: "Oxigénio", aliases: ["Oxigênio"], valid: true, priorWeight: 90 },
-        { text: "Hidrogénio", aliases: ["Hidrogênio"], valid: true, priorWeight: 76 },
-        { text: "Carbono", valid: true, priorWeight: 65 },
-        { text: "Ferro", valid: true, priorWeight: 55 },
-        { text: "Ouro", valid: true, priorWeight: 46 },
-        { text: "Prata", valid: true, priorWeight: 40 },
-        { text: "Cobre", valid: true, priorWeight: 34 },
-        { text: "Sódio", aliases: ["Sódio (Na)"], valid: true, priorWeight: 28 },
-        { text: "Hélio", valid: true, priorWeight: 22 },
-        { text: "Urânio", valid: true, priorWeight: 16 },
-        { text: "Azoto", aliases: ["Nitrogénio", "Nitrogênio"], valid: true, priorWeight: 14 },
-        { text: "Cálcio", valid: true, priorWeight: 12 },
-        { text: "Silício", valid: true, priorWeight: 10 },
-        { text: "Cloro", valid: true, priorWeight: 9 },
-        { text: "Zinco", valid: true, priorWeight: 8 },
-        { text: "Chumbo", valid: true, priorWeight: 7 },
-        { text: "Estanho", valid: true, priorWeight: 6 },
-        { text: "Fósforo", valid: true, priorWeight: 5 },
-        { text: "Enxofre", valid: true, priorWeight: 4 },
-        { text: "Magnésio", valid: true, priorWeight: 3 },
-        { text: "Potássio", valid: true, priorWeight: 3 },
-        { text: "Lítio", valid: true, priorWeight: 2 },
-        { text: "Platina", valid: true, priorWeight: 2 },
-        { text: "Néon", aliases: ["Neônio"], valid: true, priorWeight: 1 },
+        { text: "Oxigénio", aliases: ["Oxigênio", "O"], valid: true, priorWeight: 90 },
+        { text: "Hidrogénio", aliases: ["Hidrogênio", "H"], valid: true, priorWeight: 76 },
+        { text: "Carbono", aliases: ["C"], valid: true, priorWeight: 65 },
+        { text: "Ferro", aliases: ["Fe"], valid: true, priorWeight: 55 },
+        { text: "Ouro", aliases: ["Au"], valid: true, priorWeight: 46 },
+        { text: "Prata", aliases: ["Ag"], valid: true, priorWeight: 40 },
+        { text: "Cobre", aliases: ["Cu"], valid: true, priorWeight: 34 },
+        { text: "Sódio", aliases: ["Sódio (Na)", "Na"], valid: true, priorWeight: 28 },
+        { text: "Hélio", aliases: ["He"], valid: true, priorWeight: 22 },
+        { text: "Urânio", aliases: ["U"], valid: true, priorWeight: 16 },
+        { text: "Azoto", aliases: ["Nitrogénio", "Nitrogênio", "N"], valid: true, priorWeight: 14 },
+        { text: "Cálcio", aliases: ["Ca"], valid: true, priorWeight: 12 },
+        { text: "Silício", aliases: ["Si"], valid: true, priorWeight: 10 },
+        { text: "Cloro", aliases: ["Cl"], valid: true, priorWeight: 9 },
+        { text: "Zinco", aliases: ["Zn"], valid: true, priorWeight: 8 },
+        { text: "Chumbo", aliases: ["Pb"], valid: true, priorWeight: 7 },
+        { text: "Estanho", aliases: ["Sn"], valid: true, priorWeight: 6 },
+        { text: "Fósforo", aliases: ["P"], valid: true, priorWeight: 5 },
+        { text: "Enxofre", aliases: ["S"], valid: true, priorWeight: 4 },
+        { text: "Magnésio", aliases: ["Mg"], valid: true, priorWeight: 3 },
+        { text: "Potássio", aliases: ["K"], valid: true, priorWeight: 3 },
+        { text: "Lítio", aliases: ["Li"], valid: true, priorWeight: 2 },
+        { text: "Platina", aliases: ["Pt"], valid: true, priorWeight: 2 },
+        { text: "Néon", aliases: ["Neônio", "Ne"], valid: true, priorWeight: 1 },
         { text: "Água", valid: false, priorWeight: 0 },
         { text: "Ar", valid: false, priorWeight: 0 }
       ]
@@ -526,17 +526,23 @@ async function seed(): Promise<void> {
         .insert(answerAliases)
         .values(aliasRows)
         .onConflictDoUpdate({
-          target: answerAliases.id,
+          target: [
+            answerAliases.canonicalAnswerId,
+            answerAliases.locale,
+            answerAliases.normalizedText
+          ],
           set: {
-            text: sql`excluded.text`,
-            normalizedText: sql`excluded.normalized_text`
+            text: sql`excluded.text`
           }
         });
       await transaction
         .insert(challengeAnswers)
         .values(challengeAnswerRows)
         .onConflictDoUpdate({
-          target: challengeAnswers.id,
+          target: [
+            challengeAnswers.challengeId,
+            challengeAnswers.canonicalAnswerId
+          ],
           set: {
             valid: sql`excluded.valid`,
             priorWeight: sql`excluded.prior_weight`
