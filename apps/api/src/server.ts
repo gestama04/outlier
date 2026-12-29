@@ -109,7 +109,8 @@ function createProductionDependencies(): ServerDependencies {
     {
       lazyConnect: true,
       maxRetriesPerRequest: 1,
-      retryStrategy: () => null
+      retryStrategy: (times) =>
+        process.env.NODE_ENV === "test" ? null : Math.min(times * 250, 5000)
     }
   );
   redis.on("error", (error) => {

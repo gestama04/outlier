@@ -53,14 +53,21 @@ export class RedisRoomStore implements RoomStore {
   private readonly redis: Redis;
   private redisAvailable = true;
 
-  constructor(url = process.env.REDIS_URL ?? "redis://127.0.0.1:6379") {
-    this.redis = new Redis(url, {
+  constructor(
+    url = process.env.REDIS_URL ?? "redis://127.0.0.1:6379",
+    redis = new Redis(url, {
       lazyConnect: true,
       maxRetriesPerRequest: 1,
-      retryStrategy: () => null
-    });
+      retryStrategy: (times) =>
+        process.env.NODE_ENV === "test" ? null : Math.min(times * 250, 5000)
+    })
+  ) {
+    this.redis = redis;
     this.redis.on("error", () => {
       this.redisAvailable = false;
+    });
+    this.redis.on("ready", () => {
+      this.redisAvailable = true;
     });
   }
 
