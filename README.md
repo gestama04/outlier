@@ -9,7 +9,7 @@
 <p align="center">Next.js · TypeScript · Fastify · Socket.IO · PostgreSQL · Redis · Playwright</p>
 
 <p align="center">
-  <a href="https://outlier-lac.vercel.app"><img src="https://outlier-lac.vercel.app" width="720" alt="Outlier — Think Different. Beat the Crowd."></a>
+  <a href="https://outlier-lac.vercel.app"><img src="https://outlier-lac.vercel.app/opengraph-image" width="720" alt="Outlier — Think Different. Beat the Crowd."></a>
 </p>
 <p align="center">
   <a href="https://outlier-lac.vercel.app">Play Live</a> ·
