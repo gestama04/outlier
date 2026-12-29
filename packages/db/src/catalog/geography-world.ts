@@ -3,8 +3,8 @@ import { defineChallenge } from "./types.js";
 export const geographyWorldChallenges = [
   defineChallenge("country-with-red-on-flag", "closed",
     { en: "Name a country whose flag contains red", pt: "Indica um país cuja bandeira tenha vermelho" },
-    { en: "Canada;United States|USA;China;Japan;France;Italy;Spain;Portugal;Switzerland;Turkey;Brazil;United Kingdom|UK;Germany;Denmark;Morocco",
-      pt: "Portugal;Espanha;França;Itália;China;Japão;Canadá;Estados Unidos|EUA;Suíça;Turquia;Brasil;Reino Unido;Alemanha;Dinamarca;Marrocos" },
+    { en: "Canada;United States|USA;China;Japan;France;Italy;Spain;Portugal;Switzerland;Turkey;Poland;United Kingdom|UK;Germany;Denmark;Morocco",
+      pt: "Portugal;Espanha;França;Itália;China;Japão;Canadá;Estados Unidos|EUA;Suíça;Turquia;Polónia;Reino Unido;Alemanha;Dinamarca;Marrocos" },
     { en: "Antarctica;Atlantis", pt: "Antártida;Atlântida" }),
   defineChallenge("capital-city-in-asia", "closed",
     { en: "Name a capital city in Asia", pt: "Indica uma capital da Ásia" },

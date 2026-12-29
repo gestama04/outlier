@@ -95,7 +95,6 @@ export class RedisRoomStore implements RoomStore {
           "EX",
           7200
         );
-        await this.redis.expire(`outlier:v1:room:${room.state.code}`, 7200);
       } catch {
         this.redisAvailable = false;
       }
