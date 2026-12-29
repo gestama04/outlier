@@ -74,7 +74,7 @@ export default function RoomPage() {
   const [copied, setCopied] = useState<"code" | "invite" | null>(null);
   const [reconnecting, setReconnecting] = useState(false);
   const [joined, setJoined] = useState(false);
-  const [seconds, setSeconds] = useState(0);
+  const [, setCountdownTick] = useState(0);
   const socketRef = useRef<Socket | null>(null);
   const joinSocketRef = useRef<((nickname: string) => void) | null>(null);
   const joinNicknameRef = useRef("");
@@ -204,11 +204,8 @@ export default function RoomPage() {
   }, [code]);
 
   useEffect(() => {
-    if (!room?.roundEndsAt) {
-      setSeconds(0);
-      return;
-    }
-    const update = () => setSeconds(Math.max(0, Math.ceil((Date.parse(room.roundEndsAt!) - (Date.now() + serverOffsetRef.current)) / 1000)));
+    if (!room?.roundEndsAt) return;
+    const update = () => setCountdownTick((tick) => tick + 1);
     update();
     const timer = window.setInterval(update, 250);
     return () => window.clearInterval(timer);
@@ -224,9 +221,22 @@ export default function RoomPage() {
   const allConnectedPlayersSubmitted =
     connectedPlayers.length > 0 &&
     connectedPlayers.every((player) => player.hasSubmitted);
+  const remainingSeconds =
+    room?.phase !== "ANSWERING"
+      ? 0
+      : room.roundEndsAt
+        ? Math.max(
+            0,
+            Math.ceil(
+              (Date.parse(room.roundEndsAt) -
+                (Date.now() + serverOffsetRef.current)) /
+                1000
+            )
+          )
+        : room.settings.roundDurationSec;
   const countdownExpired = Boolean(
     room?.roundEndsAt &&
-    seconds === 0 &&
+    remainingSeconds === 0 &&
     Date.parse(room.roundEndsAt) <= Date.now() + serverOffsetRef.current
   );
   const isEvaluatingAnswers =
@@ -276,10 +286,10 @@ export default function RoomPage() {
   }
 
   useEffect(() => {
-    if (room?.phase === "ANSWERING" && seconds <= 1 && seconds > 0 && answer.trim()) {
+    if (room?.phase === "ANSWERING" && remainingSeconds <= 1 && remainingSeconds > 0 && answer.trim()) {
       submitCurrentAnswer(answer);
     }
-  }, [answer, me?.hasSubmitted, room?.currentRound, room?.phase, room?.roundEndsAt, seconds]);
+  }, [answer, me?.hasSubmitted, room?.currentRound, room?.phase, room?.roundEndsAt, remainingSeconds]);
 
   async function copyCode() {
     await navigator.clipboard.writeText(code);
@@ -358,8 +368,8 @@ export default function RoomPage() {
             )}
             {room.phase === "ANSWERING" && (
               <section className="mx-auto max-w-2xl">
-                <div className="flex items-center justify-between"><p className="text-sm font-bold">{pt ? "Ronda" : "Round"} {room.currentRound} / {room.totalRounds}</p><p className={`font-mono text-2xl font-bold ${seconds <= 5 ? "text-red-500" : seconds <= 10 ? "text-amber-500" : ""}`}>{seconds}s</p></div>
-                <div className="mt-2 h-2 overflow-hidden rounded-full" style={{ background: "var(--border)" }}><div className="h-full rounded-full transition-[width] duration-250" style={{ width: `${room.settings.roundDurationSec ? Math.min(100, seconds / room.settings.roundDurationSec * 100) : 0}%`, background: seconds <= 5 ? "var(--invalid-fg)" : seconds <= 10 ? "#f59e0b" : "var(--accent)" }} /></div>
+                <div className="flex items-center justify-between"><p className="text-sm font-bold">{pt ? "Ronda" : "Round"} {room.currentRound} / {room.totalRounds}</p><p className={`font-mono text-2xl font-bold ${remainingSeconds <= 5 ? "text-red-500" : remainingSeconds <= 10 ? "text-amber-500" : ""}`}>{remainingSeconds}s</p></div>
+                <div className="mt-2 h-2 overflow-hidden rounded-full" style={{ background: "var(--border)" }}><div className="h-full rounded-full transition-[width] duration-250" style={{ width: `${room.settings.roundDurationSec ? Math.min(100, remainingSeconds / room.settings.roundDurationSec * 100) : 0}%`, background: remainingSeconds <= 5 ? "var(--invalid-fg)" : remainingSeconds <= 10 ? "#f59e0b" : "var(--accent)" }} /></div>
                 <div className="surface mt-5 rounded-2xl p-5 sm:p-8">
                   <p className="text-[11px] font-bold tracking-[0.18em]" style={{ color: "var(--accent)" }}>{pt ? "SUPERA A MULTIDÃO" : "BEAT THE CROWD"}</p>
                   <h1 className="font-display mt-3 text-3xl font-bold leading-tight sm:text-4xl">{room.prompt}</h1>

@@ -216,7 +216,11 @@ export default function DailyPage() {
                 </div>
                 <p className="mt-4 text-sm" style={{ color: "var(--ink-secondary)" }}>
                   {pt ? "Escreveste " : "You wrote "}<strong>“{result.evaluation.rawText}”</strong>
-                  {result.evaluation.displayName && result.evaluation.displayName !== result.evaluation.rawText && <> → <strong>{result.evaluation.displayName}</strong></>}
+                  {result.evaluation.valid &&
+                    result.evaluation.displayName &&
+                    result.evaluation.displayName.trim().toLowerCase() !== result.evaluation.rawText.trim().toLowerCase() && (
+                      <> → <strong>{result.evaluation.displayName}</strong></>
+                    )}
                 </p>
                 <div className="mt-6">
                   <h2 className="text-sm font-bold">{pt ? "A multidão" : "The Crowd"}</h2>
@@ -233,7 +237,7 @@ export default function DailyPage() {
                       </li>
                     ))}
                   </ul>
-                  {!playerRow && result.evaluation.displayName && (
+                  {!playerRow && result.evaluation.valid && result.evaluation.displayName && (
                     <p className="mt-4 border-t pt-3 text-sm" style={{ borderColor: "var(--border)" }}>
                       {pt ? "A tua resposta" : "Your answer"}: <strong>{result.evaluation.displayName}</strong> · <span className="font-mono">{(result.evaluation.estimatedProbability * 100).toFixed(1)}%</span>
                     </p>

@@ -25,6 +25,11 @@ const challengeRows: (typeof challenges.$inferInsert)[] = [];
 const canonicalAnswerRows: (typeof canonicalAnswers.$inferInsert)[] = [];
 const aliasRows: (typeof answerAliases.$inferInsert)[] = [];
 const challengeAnswerRows: (typeof challengeAnswers.$inferInsert)[] = [];
+const curatedAnswerMatches: Array<{
+  challengeId: string;
+  locale: Locale;
+  normalizedText: string;
+}> = [];
 const batchSize = 500;
 
 function* batches<T>(rows: T[], size: number): Generator<T[]> {
@@ -69,6 +74,11 @@ for (const definition of challengeData) {
         }
       }
       for (const [normalizedAlias, text] of aliasByNormalized) {
+        curatedAnswerMatches.push({
+          challengeId,
+          locale,
+          normalizedText: normalizedAlias
+        });
         aliasRows.push({
           id: stableUuid(
             `alias:${canonicalAnswerId}:${locale}:${normalizedAlias}`
@@ -100,6 +110,56 @@ async function seed(): Promise<void> {
 
   try {
     await db.transaction(async (transaction) => {
+      const curatedAnswers = sql.join(
+        curatedAnswerMatches.map(
+          ({ challengeId, locale, normalizedText }) =>
+            sql`(${challengeId}::uuid, ${locale}, ${normalizedText})`
+        ),
+        sql`, `
+      );
+      await transaction.execute(sql`
+        WITH curated_answers(challenge_id, locale, normalized_text) AS (
+          VALUES ${curatedAnswers}
+        ),
+        stale_ai_challenge_answers AS (
+          SELECT challenge_answer.id, challenge_answer.canonical_answer_id
+          FROM challenge_answers AS challenge_answer
+          JOIN challenges AS challenge
+            ON challenge.id = challenge_answer.challenge_id
+          JOIN canonical_answers AS ai_answer
+            ON ai_answer.id = challenge_answer.canonical_answer_id
+          JOIN curated_answers AS curated
+            ON curated.challenge_id = challenge.id
+           AND curated.locale = challenge.locale
+           AND curated.normalized_text = ai_answer.normalized_text
+          WHERE ai_answer.source = 'ai'
+        ),
+        deleted_challenge_answers AS (
+          DELETE FROM challenge_answers AS challenge_answer
+          USING stale_ai_challenge_answers AS stale
+          WHERE challenge_answer.id = stale.id
+          RETURNING challenge_answer.canonical_answer_id
+        )
+        DELETE FROM canonical_answers AS ai_answer
+        USING (
+          SELECT DISTINCT canonical_answer_id
+          FROM deleted_challenge_answers
+        ) AS stale
+        WHERE ai_answer.source = 'ai'
+          AND ai_answer.id = stale.canonical_answer_id
+          AND NOT EXISTS (
+            SELECT 1 FROM daily_submissions AS submission
+            WHERE submission.canonical_answer_id = ai_answer.id
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM challenge_answers AS challenge_answer
+            WHERE challenge_answer.canonical_answer_id = ai_answer.id
+              AND NOT EXISTS (
+                SELECT 1 FROM stale_ai_challenge_answers AS stale_answer
+                WHERE stale_answer.id = challenge_answer.id
+              )
+          )
+      `);
       for (const batch of batches(challengeRows, batchSize)) {
         await transaction
           .insert(challenges)

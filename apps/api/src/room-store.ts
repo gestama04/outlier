@@ -57,7 +57,8 @@ export class RedisRoomStore implements RoomStore {
     url = process.env.REDIS_URL ?? "redis://127.0.0.1:6379",
     redis = new Redis(url, {
       lazyConnect: true,
-      maxRetriesPerRequest: 1,
+      maxRetriesPerRequest: process.env.NODE_ENV === "test" ? 1 : 3,
+      ...(process.env.NODE_ENV === "test" ? {} : { keepAlive: 30000 }),
       retryStrategy: (times) =>
         process.env.NODE_ENV === "test" ? null : Math.min(times * 250, 5000)
     })
