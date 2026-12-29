@@ -35,7 +35,7 @@ export const RoomPhaseSchema = z.enum([
 
 export const RoomSettingsSchema = z.object({
   locale: LocaleSchema.default("en"),
-  totalRounds: z.number().int().min(1).max(6).default(5),
+  totalRounds: z.number().int().min(1).max(10).default(5),
   roundDurationSec: z.number().int().min(15).max(90).default(30)
 });
 
@@ -80,7 +80,7 @@ export const RoomStateSchema = z.object({
 export const CreateRoomRequestSchema = z.object({
   nickname: z.string().trim().min(2).max(20),
   locale: LocaleSchema.default("en"),
-  totalRounds: z.number().int().min(1).max(6).default(5),
+  totalRounds: z.number().int().min(1).max(10).default(5),
   roundDurationSec: z.number().int().min(15).max(90).default(30)
 });
 

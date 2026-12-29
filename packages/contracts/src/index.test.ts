@@ -16,6 +16,7 @@ import {
   RoomRevealEntrySchema,
   RoomStateSchema,
   RarityTierSchema,
+  RoomSettingsSchema,
   RoomJoinSchema,
   RoundSubmitSchema
 } from "./index.js";
@@ -33,6 +34,13 @@ describe("multiplayer room schemas", () => {
       code: "ABCD",
       nickname: "Alex"
     });
+  });
+
+  it("allows up to ten rounds for room settings and creation", () => {
+    expect(RoomSettingsSchema.parse({ totalRounds: 10 }).totalRounds).toBe(10);
+    expect(CreateRoomRequestSchema.parse({ nickname: "Alex", totalRounds: 10 }).totalRounds).toBe(10);
+    expect(RoomSettingsSchema.safeParse({ totalRounds: 11 }).success).toBe(false);
+    expect(CreateRoomRequestSchema.safeParse({ nickname: "Alex", totalRounds: 11 }).success).toBe(false);
   });
 
   it("accepts a complete authoritative room state", () => {
