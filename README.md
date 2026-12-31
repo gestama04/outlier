@@ -120,7 +120,7 @@ docs/adr/              Architecture Decision Records
 
 Current automated test inventory:
 
-- **Vitest: 148 tests** — 48 contracts, 51 game-engine, 2 database catalog, and 47 API tests.
+- **Vitest: 158 tests** — 49 contracts, 56 game-engine, 2 database catalog, and 51 API tests.
 - **Playwright: 2 end-to-end tests** — Daily submission and persisted result; two-player multiplayer covering non-colliding scores, a CLASH, final podium, and rematch.
 
 The [GitHub Actions workflow](.github/workflows/ci.yml) runs `verify` for type checks, Vitest, and builds, followed by `e2e`. The E2E job uses PostgreSQL 17 and Redis 7 service containers, applies migrations and seed data, then runs the deterministic browser tests.
