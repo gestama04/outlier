@@ -698,6 +698,10 @@ describe("API routes", () => {
         displayName: "Rare answer"
       }
     });
+    expect(en.response.json().existingSubmission.shareText).toContain(
+      "of the crowd"
+    );
+    expect(en.response.json().totalValidSubmissions).toBeGreaterThanOrEqual(1);
     expect(
       en.response.json().existingSubmission.crowdComparison.some(
         (row: { isPlayerAnswer: boolean }) => row.isPlayerAnswer

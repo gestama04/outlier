@@ -306,8 +306,10 @@ describe("HybridAnswerValidator", () => {
     const result = await validator.validate(request(baseCatalog, "charango"));
 
     expect(result.catalog.find((answer) => answer.displayName === "Charango"))
-      .toMatchObject({ valid: true, priorWeight: 8.7 });
+      .toMatchObject({ valid: true, priorWeight: 7.5 });
     expect(result.evaluation.tier).toBe("UNCOMMON");
+    expect(result.evaluation.estimatedProbability).toBeGreaterThan(0.1);
+    expect(result.evaluation.estimatedProbability).toBeLessThan(0.11);
   });
 
   it("keeps a learned common answer common in a high-weight catalog", async () => {

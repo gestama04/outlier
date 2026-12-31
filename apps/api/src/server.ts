@@ -320,7 +320,8 @@ function toSubmissionResult(
   catalog: ChallengeCatalogEntry[],
   stats: Awaited<ReturnType<DailyStore["getStats"]>>,
   playerStats: Awaited<ReturnType<DailyStore["getPlayerStats"]>>,
-  challengeNumber: number
+  challengeNumber: number,
+  shareLocale: Locale = challenge.locale
 ): DailySubmissionResult {
   const matched = submission.canonicalAnswerId !== null;
   const displayName = matched
@@ -356,7 +357,7 @@ function toSubmissionResult(
       submission.estimatedProbability,
       submission.tier,
       challengeNumber,
-      challenge.locale
+      shareLocale
     ),
     challengeNumber,
     playerStats
@@ -482,7 +483,8 @@ export function createServer(dependencies?: ServerDependencies) {
           await loadCatalog(existingChallenge),
           existingStats,
           playerStats,
-          challengeNumber
+          challengeNumber,
+          query.data.locale
         )
       : null;
 
@@ -492,7 +494,10 @@ export function createServer(dependencies?: ServerDependencies) {
       locale: challenge.locale,
       prompt: challenge.prompt,
       type: challenge.type,
-      totalValidSubmissions: stats.totalValidSubmissions,
+      totalValidSubmissions: Math.max(
+        stats.totalValidSubmissions,
+        existingStats?.totalValidSubmissions ?? 0
+      ),
       challengeNumber,
       playerStats,
       existingSubmission
@@ -616,7 +621,8 @@ export function createServer(dependencies?: ServerDependencies) {
       await loadCatalog(submissionChallenge),
       stats,
       playerStats,
-      challengeNumber
+      challengeNumber,
+      challenge.locale
     );
   });
 

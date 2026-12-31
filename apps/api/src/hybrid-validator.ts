@@ -92,7 +92,7 @@ function priorWeightForTier(
   );
   const totalValidWeight = validWeight > 0 ? validWeight : 100;
   const proportion =
-    tier === "COMMON" ? 0.23 : tier === "UNCOMMON" ? 0.145 : 0.016;
+    tier === "COMMON" ? 0.23 : tier === "UNCOMMON" ? 0.125 : 0.016;
   return Number((totalValidWeight * proportion).toFixed(2));
 }
 
