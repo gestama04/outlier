@@ -49,9 +49,10 @@ export default function DailyPage() {
   const pt = locale === "pt";
 
   useEffect(() => {
+    if (result === null) return;
     const timer = window.setInterval(() => setNowTick((value) => value + 1), 1000);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [result]);
 
   useEffect(() => {
     const preferred = readLocale();
@@ -124,7 +125,17 @@ export default function DailyPage() {
 
   async function copyResult() {
     if (!result) return;
-    await navigator.clipboard.writeText(result.shareText);
+    try {
+      await navigator.clipboard.writeText(result.shareText);
+    } catch {
+      setError(
+        pt
+          ? "Não foi possível copiar o resultado."
+          : "Could not copy the result."
+      );
+      return;
+    }
+    setError("");
     setCopied(true);
     window.setTimeout(() => setCopied(false), 1800);
   }
@@ -147,7 +158,7 @@ export default function DailyPage() {
 
   return (
     <main className="min-h-screen">
-      <SiteHeader locale={locale} />
+      <SiteHeader locale={locale} onLocaleChange={setLocale} />
       <div className="mx-auto w-full max-w-xl px-4 pb-16 sm:px-6">
         {challenge && (
           <div className="mt-5 flex flex-wrap items-center justify-between gap-2">
@@ -180,11 +191,16 @@ export default function DailyPage() {
               <form className="mt-7" onSubmit={submit}>
                 <div className="relative">
                   <input
-                    autoFocus
                     autoComplete="off"
                     maxLength={100}
                     value={answer}
                     onChange={(event) => setAnswer(event.target.value)}
+                    onFocus={(event) =>
+                      event.currentTarget.form?.scrollIntoView({
+                        block: "center",
+                        behavior: "smooth"
+                      })
+                    }
                     placeholder={pt ? "A tua resposta" : "Your answer"}
                     className="focus-ring w-full rounded-xl border bg-transparent px-4 py-4 pr-16 outline-none"
                     style={{ borderColor: "var(--border)", color: "var(--ink)" }}
@@ -248,6 +264,7 @@ export default function DailyPage() {
                   <button type="button" onClick={copyResult} className="primary-button focus-ring mt-3 w-full rounded-xl px-5 py-3 text-sm font-bold">
                     {copied ? (pt ? "Copiado!" : "Copied!") : (pt ? "Copiar resultado" : "Copy Result")}
                   </button>
+                  {error && <p className="mt-2 text-sm" style={{ color: "var(--invalid-fg)" }} role="alert">{error}</p>}
                   <p className="font-mono mt-4 text-center text-xs" style={{ color: "var(--muted)" }}>{countdownText(locale)}<span className="hidden">{nowTick}</span></p>
                 </div>
               </div>

@@ -163,11 +163,15 @@ describe("RoomJoinSchema", () => {
     expect(
       RoomJoinSchema.parse({ roomCode: "ABCD", nickname: "  Alex  " })
     ).toEqual({ roomCode: "ABCD", nickname: "Alex" });
+    expect(
+      RoomJoinSchema.parse({ roomCode: "AB2D", nickname: "Alex" }).roomCode
+    ).toBe("AB2D");
   });
 
   it.each([
     { roomCode: "abcD", nickname: "Alex" },
     { roomCode: "ABCDE", nickname: "Alex" },
+    { roomCode: "AB1D", nickname: "Alex" },
     { roomCode: "ABCD", nickname: " A " },
     { roomCode: "ABCD", nickname: "x".repeat(21) }
   ])("rejects invalid room join data", (value) => {

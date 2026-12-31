@@ -83,11 +83,17 @@ export interface HybridValidationResult {
 const CACHE_TTL_SECONDS = 24 * 60 * 60;
 
 function priorWeightForTier(
-  tier: NonNullable<AiJudgeDecision["estimatedPriorTier"]>
+  tier: NonNullable<AiJudgeDecision["estimatedPriorTier"]>,
+  catalog: ChallengeCatalogEntry[]
 ): number {
-  if (tier === "OUTLIER") return 1.5;
-  if (tier === "UNCOMMON") return 5;
-  return 12;
+  const validWeight = catalog.reduce(
+    (total, entry) => total + (entry.valid ? entry.priorWeight : 0),
+    0
+  );
+  const totalValidWeight = validWeight > 0 ? validWeight : 100;
+  const proportion =
+    tier === "COMMON" ? 0.23 : tier === "UNCOMMON" ? 0.145 : 0.016;
+  return Number((totalValidWeight * proportion).toFixed(2));
 }
 
 function fallback(
@@ -293,7 +299,7 @@ export class HybridAnswerValidator {
         displayName: displayName ?? normalizedText,
         priorWeight:
           valid && decision.estimatedPriorTier
-            ? priorWeightForTier(decision.estimatedPriorTier)
+            ? priorWeightForTier(decision.estimatedPriorTier, request.catalog)
             : 0,
         valid
       });

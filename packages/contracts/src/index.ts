@@ -96,7 +96,7 @@ export const SubmitRoomAnswerPayloadSchema = z.object({
 });
 
 export const RoomJoinSchema = z.object({
-  roomCode: z.string().regex(/^[A-Z]{4}$/),
+  roomCode: z.string().regex(/^[A-Z2-9]{4}$/),
   nickname: z.string().trim().min(2).max(20)
 });
 

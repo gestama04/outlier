@@ -346,7 +346,7 @@ describe("scoreAnswer", () => {
       priorCatalog: priors
     });
     expect(score.estimatedProbability).toBeCloseTo(0.05);
-    expect(score.score).toBe(43);
+    expect(score.score).toBe(70);
   });
 
   it("uses residual mass when an unseen answer has an unlisted identity", () => {
@@ -358,7 +358,7 @@ describe("scoreAnswer", () => {
       priorCatalog: priors
     });
     expect(score.estimatedProbability).toBeCloseTo(0.05);
-    expect(score.score).toBe(43);
+    expect(score.score).toBe(70);
   });
 
   it("caps unseen valid answers at 70", () => {
@@ -370,7 +370,7 @@ describe("scoreAnswer", () => {
         totalValidSubmissions: 0,
         priorCatalog: priors
       }).score
-    ).toBe(43);
+    ).toBe(70);
     expect(
       scoreAnswer({
         valid: true,
@@ -412,7 +412,7 @@ describe("scoreAnswer", () => {
     expect(score.tier).toBe(tier);
   });
 
-  it("calculates score with the logarithmic formula", () => {
+  it("calculates score with the calibrated power curve", () => {
     const score = scoreAnswer({
       valid: true,
       canonicalAnswerId: "rare",
@@ -421,8 +421,50 @@ describe("scoreAnswer", () => {
       priorCatalog: priors
     });
     expect(score.score).toBe(
-      Math.round(100 * Math.min(1, -Math.log10(score.estimatedProbability) / 3))
+      Math.max(
+        1,
+        Math.min(
+          100,
+          Math.round(100 * Math.pow(1 - score.estimatedProbability, 3.4))
+        )
+      )
     );
+  });
+
+  it.each([
+    [0.013, 96],
+    [0.05, 84],
+    [0.1, 70],
+    [0.15, 58]
+  ])("scores a known answer at probability %s with the calibrated curve", (probability, expected) => {
+    const score = scoreAnswer({
+      valid: true,
+      canonicalAnswerId: "known",
+      count: 0,
+      totalValidSubmissions: 0,
+      priorCatalog: [
+        { canonicalAnswerId: "known", valid: true, priorWeight: probability },
+        {
+          canonicalAnswerId: "other",
+          valid: true,
+          priorWeight: 0.95 - probability
+        }
+      ]
+    });
+    expect(score.estimatedProbability).toBeCloseTo(probability);
+    expect(score.score).toBe(expected);
+  });
+
+  it("keeps a valid answer at the minimum score for very high probability", () => {
+    const score = scoreAnswer({
+      valid: true,
+      canonicalAnswerId: null,
+      count: 0,
+      totalValidSubmissions: 0,
+      priorCatalog: [],
+      otherPriorMass: 0.99
+    });
+    expect(score.score).toBe(1);
   });
 
   it("validates smoothing inputs instead of producing invalid probabilities", () => {
@@ -487,7 +529,7 @@ describe("evaluateAnswer", () => {
       valid: true,
       canonicalAnswerId: null,
       estimatedProbability: 0.05,
-      score: 43
+      score: 70
     });
   });
 

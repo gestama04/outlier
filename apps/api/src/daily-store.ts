@@ -79,6 +79,10 @@ export interface DailyStore {
     playerId: string,
     dailyChallengeId: string
   ): Promise<StoredDailySubmission | null>;
+  getSubmissionForDate(
+    playerId: string,
+    challengeDate: string
+  ): Promise<StoredDailySubmission | null>;
   getStats(dailyChallengeId: string): Promise<SubmissionStats>;
   getPlayerStats(playerId: string, today: string): Promise<PlayerDailyStats>;
   saveSubmission(value: NewDailySubmission): Promise<StoredDailySubmission>;
@@ -295,6 +299,44 @@ export function createPostgresDailyStore(
           eq(dailySubmissions.dailyChallengeId, dailyChallengeId)
         )
       );
+    },
+
+    async getSubmissionForDate(playerId, challengeDate) {
+      const [row] = await db
+        .select({
+          id: dailySubmissions.id,
+          dailyChallengeId: dailySubmissions.dailyChallengeId,
+          playerId: dailySubmissions.playerId,
+          requestId: dailySubmissions.requestId,
+          rawText: dailySubmissions.rawText,
+          normalizedText: dailySubmissions.normalizedText,
+          canonicalAnswerId: dailySubmissions.canonicalAnswerId,
+          valid: dailySubmissions.valid,
+          matchType: dailySubmissions.matchType,
+          estimatedProbability: dailySubmissions.estimatedProbability,
+          scoreAwarded: dailySubmissions.scoreAwarded,
+          tier: dailySubmissions.tier,
+          createdAt: dailySubmissions.createdAt
+        })
+        .from(dailySubmissions)
+        .innerJoin(
+          dailyChallenges,
+          eq(dailySubmissions.dailyChallengeId, dailyChallenges.id)
+        )
+        .where(
+          and(
+            eq(dailySubmissions.playerId, playerId),
+            eq(dailyChallenges.challengeDate, challengeDate)
+          )
+        )
+        .limit(1);
+      return row
+        ? {
+            ...row,
+            matchType: row.matchType as StoredDailySubmission["matchType"],
+            tier: row.tier as StoredDailySubmission["tier"]
+          }
+        : null;
     },
 
     async getStats(dailyChallengeId) {

@@ -16,6 +16,8 @@ Validity belongs to the challenge-answer association (`challenge_id + canonical_
 
 Scores use the Bayesian-smoothed probability `(count + alpha * priorProbability) / (totalValidSubmissions + alpha)`, with `alpha = 100` by default. Prior weights are normalized over known valid answers, and an explicit residual `OTHER` probability mass (default `0.05`) gives unseen valid answers a nonzero prior. Unseen valid answers receive a provisional score cap of 70.
 
+For a valid answer with estimated probability `p`, the calibrated 0–100 score is `max(1, min(100, round(100 * (1 - p)^3.4)))`. Unseen valid answers still receive the provisional cap of 70 after applying this curve.
+
 Rarity thresholds are calibrated as: `OUTLIER` below `10%`, `UNCOMMON` from `10%` through `14.9%`, and `COMMON` at `15%` and above. Invalid catalog matches always receive `INVALID` and zero score.
 
 The score and evaluation result are immutable after submission. Later submissions may inform subsequent evaluations, but do not rewrite previously recorded outcomes.

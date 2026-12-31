@@ -40,13 +40,13 @@ export default function SiteHeader({
     setLanguage(next);
     window.localStorage.setItem("outlier_locale", next);
     document.documentElement.lang = next;
-    onLocaleChange?.(next);
     if (window.location.pathname === "/daily") {
       const url = new URL(window.location.href);
       url.searchParams.set("locale", next);
       window.history.replaceState(null, "", url);
-      window.location.reload();
+      if (!onLocaleChange) window.location.reload();
     }
+    onLocaleChange?.(next);
   }
 
   return (

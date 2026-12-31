@@ -292,13 +292,27 @@ export default function RoomPage() {
   }, [answer, me?.hasSubmitted, room?.currentRound, room?.phase, room?.roundEndsAt, remainingSeconds]);
 
   async function copyCode() {
-    await navigator.clipboard.writeText(code);
+    try {
+      await navigator.clipboard.writeText(code);
+    } catch {
+      setCopied(null);
+      setError(pt ? "Não foi possível copiar o código." : "Could not copy the code.");
+      return;
+    }
+    setError("");
     setCopied("code");
     window.setTimeout(() => setCopied(null), 1800);
   }
 
   async function copyInvite() {
-    await navigator.clipboard.writeText(`${window.location.origin}/rooms/${code}`);
+    try {
+      await navigator.clipboard.writeText(`${window.location.origin}/rooms/${code}`);
+    } catch {
+      setCopied(null);
+      setError(pt ? "Não foi possível copiar o convite." : "Could not copy the invite.");
+      return;
+    }
+    setError("");
     setCopied("invite");
     window.setTimeout(() => setCopied(null), 1800);
   }

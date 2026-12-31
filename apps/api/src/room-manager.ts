@@ -483,6 +483,17 @@ export class RoomManager {
     this.migrateHost(room);
     await this.options.store.set(room);
     this.broadcast(room);
+    if (room.state.phase === "ANSWERING") {
+      const connectedPlayers = room.state.players.filter(
+        (entry) => entry.connected
+      );
+      if (
+        connectedPlayers.length > 0 &&
+        connectedPlayers.every((entry) => entry.hasSubmitted)
+      ) {
+        await this.reveal(room, room.state.currentRound);
+      }
+    }
   }
 
   private migrateHost(room: StoredRoom): void {

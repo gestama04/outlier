@@ -295,8 +295,12 @@ export function scoreAnswer(params: ScoreAnswerParams): AnswerScore {
       : estimatedProbability < 0.15
         ? "UNCOMMON"
         : "COMMON";
-  const score = Math.round(
-    100 * Math.min(1, -Math.log10(estimatedProbability) / 3)
+  const score = Math.max(
+    1,
+    Math.min(
+      100,
+      Math.round(100 * Math.pow(1 - estimatedProbability, 3.4))
+    )
   );
 
   return {

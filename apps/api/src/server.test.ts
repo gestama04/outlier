@@ -21,6 +21,7 @@ import type {
 const testDate = "2025-01-02";
 const challengeId = "550e8400-e29b-41d4-a716-446655440010";
 const dailyId = "550e8400-e29b-41d4-a716-446655440011";
+const dailyPtId = "550e8400-e29b-41d4-a716-446655440012";
 const catalog: ChallengeCatalogEntry[] = [
   {
     canonicalAnswerId: "550e8400-e29b-41d4-a716-446655440020",
@@ -91,8 +92,9 @@ class MemoryDailyStore implements DailyStore, HybridAnswerCatalog {
     const key = `${date}:${locale}`;
     let challenge = this.challenges.get(key);
     if (!challenge) {
+      const localizedDailyId = locale === "pt" ? dailyPtId : dailyId;
       challenge = {
-        dailyChallengeId: dailyId,
+        dailyChallengeId: localizedDailyId,
         challengeDate: date,
         locale,
         challengeId,
@@ -100,7 +102,7 @@ class MemoryDailyStore implements DailyStore, HybridAnswerCatalog {
         type: "closed"
       };
       this.challenges.set(key, challenge);
-      this.challenges.set(dailyId, challenge);
+      this.challenges.set(localizedDailyId, challenge);
     }
     return challenge;
   }
@@ -184,6 +186,21 @@ class MemoryDailyStore implements DailyStore, HybridAnswerCatalog {
         (submission) =>
           submission.playerId === playerId &&
           submission.dailyChallengeId === targetDailyId
+      ) ?? null
+    );
+  }
+
+  async getSubmissionForDate(playerId: string, challengeDate: string) {
+    const challengeIds = new Set(
+      [...this.challenges.values()]
+        .filter((challenge) => challenge.challengeDate === challengeDate)
+        .map((challenge) => challenge.dailyChallengeId)
+    );
+    return (
+      this.submissions.find(
+        (submission) =>
+          submission.playerId === playerId &&
+          challengeIds.has(submission.dailyChallengeId)
       ) ?? null
     );
   }
@@ -351,27 +368,29 @@ describe("API routes", () => {
     return app;
   }
 
-  async function getDaily(locale = "en") {
+  async function getDaily(locale = "en", authToken?: string) {
     const response = await getApp().inject({
       method: "GET",
-      url: `/daily?locale=${locale}`
+      url: `/daily?locale=${locale}`,
+      ...(authToken ? { headers: { "x-player-token": authToken } } : {})
     });
     expect(response.statusCode).toBe(200);
-    const token = response.headers["x-player-token"];
-    expect(typeof token).toBe("string");
-    return { response, token: token as string };
+    const issuedToken = response.headers["x-player-token"] ?? authToken;
+    expect(typeof issuedToken).toBe("string");
+    return { response, token: issuedToken as string };
   }
 
   async function submit(
     token: string,
     answer: string,
-    requestId = randomUUID()
+    requestId = randomUUID(),
+    targetDailyId = dailyId
   ) {
     return getApp().inject({
       method: "POST",
       url: "/daily/submit",
       headers: { "x-player-token": token },
-      payload: { dailyChallengeId: dailyId, answer, requestId }
+      payload: { dailyChallengeId: targetDailyId, answer, requestId }
     });
   }
 
@@ -428,7 +447,7 @@ describe("API routes", () => {
   it("returns today's localized challenge and issues a signed player identity", async () => {
     const { response, token } = await getDaily("pt");
     expect(response.json()).toMatchObject({
-      dailyChallengeId: dailyId,
+      dailyChallengeId: dailyPtId,
       challengeDate: testDate,
       locale: "pt",
       prompt: "Name an answer",
@@ -659,6 +678,41 @@ describe("API routes", () => {
     const en = await getDaily("en");
     expect(pt.response.json().prompt).toBe(en.response.json().prompt);
     expect(pt.response.json().challengeDate).toBe(en.response.json().challengeDate);
+  });
+
+  it("keeps the first daily submission when switching locale on the same UTC date", async () => {
+    const pt = await getDaily("pt");
+    const first = await submit(
+      pt.token,
+      "Rare answer",
+      randomUUID(),
+      dailyPtId
+    );
+    const en = await getDaily("en", pt.token);
+
+    expect(en.response.json().existingSubmission).toMatchObject({
+      id: first.json().id,
+      dailyChallengeId: dailyPtId,
+      evaluation: {
+        rawText: "Rare answer",
+        displayName: "Rare answer"
+      }
+    });
+    expect(
+      en.response.json().existingSubmission.crowdComparison.some(
+        (row: { isPlayerAnswer: boolean }) => row.isPlayerAnswer
+      )
+    ).toBe(true);
+
+    const second = await submit(
+      pt.token,
+      "Common answer",
+      randomUUID(),
+      dailyId
+    );
+    expect(second.statusCode).toBe(200);
+    expect(second.json().id).toBe(first.json().id);
+    expect(second.json().evaluation.rawText).toBe("Rare answer");
   });
 
   it("matches the player card probability to the matching crowd row", async () => {

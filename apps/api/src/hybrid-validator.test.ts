@@ -285,9 +285,57 @@ describe("HybridAnswerValidator", () => {
     });
     expect(first.evaluation.score).toBeGreaterThan(0);
     expect(first.catalog.find((answer) => answer.displayName === "Charango"))
-      .toMatchObject({ valid: true, priorWeight: 1.5 });
+      .toMatchObject({ valid: true, priorWeight: 0.96 });
     expect(second.evaluation.valid).toBe(true);
     expect(judge.judge).toHaveBeenCalledTimes(1);
+  });
+
+  it("scales an uncommon learned prior to the valid catalog weight", async () => {
+    const catalog = new MemoryHybridCatalog(baseCatalog);
+    const judge: AiJudge = {
+      judge: vi.fn().mockResolvedValue(
+        decision({
+          decision: "new_valid",
+          canonicalDisplayName: "Charango",
+          estimatedPriorTier: "UNCOMMON"
+        })
+      )
+    };
+    const { validator } = createValidator(catalog, judge);
+
+    const result = await validator.validate(request(baseCatalog, "charango"));
+
+    expect(result.catalog.find((answer) => answer.displayName === "Charango"))
+      .toMatchObject({ valid: true, priorWeight: 8.7 });
+    expect(result.evaluation.tier).toBe("UNCOMMON");
+  });
+
+  it("keeps a learned common answer common in a high-weight catalog", async () => {
+    const highWeightCatalog = [{ ...baseCatalog[0]!, priorWeight: 1500 }];
+    const catalog = new MemoryHybridCatalog(highWeightCatalog);
+    const judge: AiJudge = {
+      judge: vi.fn().mockResolvedValue(
+        decision({
+          decision: "new_valid",
+          canonicalDisplayName: "Charango",
+          estimatedPriorTier: "COMMON"
+        })
+      )
+    };
+    const { validator } = createValidator(catalog, judge);
+
+    const result = await validator.validate(
+      request(highWeightCatalog, "charango")
+    );
+
+    expect(result.catalog.find((answer) => answer.displayName === "Charango"))
+      .toMatchObject({ valid: true, priorWeight: 345 });
+    expect(result.evaluation).toMatchObject({
+      valid: true,
+      matchType: "ai_learned",
+      tier: "COMMON"
+    });
+    expect(result.evaluation.estimatedProbability).toBeGreaterThanOrEqual(0.15);
   });
 
   it("persists invalid answers so repeated submissions bypass AI", async () => {

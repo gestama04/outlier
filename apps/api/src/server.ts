@@ -454,18 +454,33 @@ export function createServer(dependencies?: ServerDependencies) {
     }
     const { playerId } = await resolvePlayer(request, reply);
     const stats = await deps.store.getStats(challenge.dailyChallengeId);
-    const existing = await deps.store.getSubmissionForChallenge(
-      playerId,
-      challenge.dailyChallengeId
-    );
+    const existing =
+      (await deps.store.getSubmissionForChallenge(
+        playerId,
+        challenge.dailyChallengeId
+      )) ??
+      (await deps.store.getSubmissionForDate(playerId, challengeDate));
     const playerStats = await deps.store.getPlayerStats(playerId, challengeDate);
     const challengeNumber = getChallengeNumber(challengeDate);
-    const existingSubmission = existing
+    const existingChallenge = existing
+      ? existing.dailyChallengeId === challenge.dailyChallengeId
+        ? challenge
+        : await deps.store.getChallengeById(existing.dailyChallengeId)
+      : null;
+    if (existing && !existingChallenge) {
+      throw new Error("Saved submission references a missing daily challenge");
+    }
+    const existingStats = existingChallenge
+      ? existingChallenge.dailyChallengeId === challenge.dailyChallengeId
+        ? stats
+        : await deps.store.getStats(existingChallenge.dailyChallengeId)
+      : null;
+    const existingSubmission = existing && existingChallenge && existingStats
       ? toSubmissionResult(
           existing,
-          challenge,
-          await loadCatalog(challenge),
-          stats,
+          existingChallenge,
+          await loadCatalog(existingChallenge),
+          existingStats,
           playerStats,
           challengeNumber
         )
@@ -514,7 +529,8 @@ export function createServer(dependencies?: ServerDependencies) {
       (await deps.store.getSubmissionForChallenge(
         playerId,
         challenge.dailyChallengeId
-      ));
+      )) ??
+      (await deps.store.getSubmissionForDate(playerId, today));
     if (!submission) {
       const stats = await deps.store.getStats(challenge.dailyChallengeId);
       const evaluationOptions = {

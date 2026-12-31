@@ -63,6 +63,9 @@ describe("multiplayer rooms", () => {
       async getSubmissionForChallenge() {
         return null;
       },
+      async getSubmissionForDate() {
+        return null;
+      },
       async getStats() {
         return { totalValidSubmissions: 0, submissionCounts: {} };
       },
@@ -203,6 +206,91 @@ describe("multiplayer rooms", () => {
     }
 
     expect(new Set(prompts).size).toBe(prompts.length);
+  });
+
+  it("reveals immediately when the only remaining connected player has submitted", async () => {
+    const secret = "room-disconnect-test-secret";
+    const store = new InMemoryRoomStore();
+    const httpServer = createHttpServer();
+    io = new SocketIOServer(httpServer);
+    manager = new RoomManager(io, {
+      store,
+      sessionSecret: secret,
+      provider: {
+        async load() {
+          return [{
+            id: "550e8400-e29b-41d4-a716-446655440035",
+            prompt: "Name an instrument",
+            catalog: []
+          }];
+        }
+      }
+    });
+    await new Promise<void>((resolve, reject) => {
+      httpServer.listen(0, "127.0.0.1", resolve);
+      httpServer.once("error", reject);
+    });
+    const address = httpServer.address() as AddressInfo;
+    const hostPlayerId = randomUUID();
+    const guestPlayerId = randomUUID();
+    const room = await manager.createRoom({
+      nickname: "Host",
+      totalRounds: 1,
+      roundDurationSec: 90
+    }, hostPlayerId);
+    client = createSocketClient(`http://127.0.0.1:${address.port}`, {
+      auth: { playerToken: createPlayerToken(secret, hostPlayerId) },
+      transports: ["websocket"]
+    });
+    guestClient = createSocketClient(`http://127.0.0.1:${address.port}`, {
+      auth: { playerToken: createPlayerToken(secret, guestPlayerId) },
+      transports: ["websocket"]
+    });
+    await Promise.all([client, guestClient].map((socket) =>
+      new Promise<void>((resolve, reject) => {
+        socket!.once("connect", resolve);
+        socket!.once("connect_error", reject);
+      })
+    ));
+
+    function emitAck(socket: Socket, event: string, payload: object) {
+      return new Promise<Ack>((resolve) => {
+        socket.emit(event, payload, resolve);
+      });
+    }
+
+    expect((await emitAck(client, "room:join", {
+      code: room.state.code,
+      nickname: "Host"
+    })).ok).toBe(true);
+    expect((await emitAck(guestClient, "room:join", {
+      code: room.state.code,
+      nickname: "Guest"
+    })).ok).toBe(true);
+    expect((await emitAck(client, "room:start", {
+      code: room.state.code
+    })).ok).toBe(true);
+    const submitted = await emitAck(guestClient, "room:submit", {
+      code: room.state.code,
+      round: 1,
+      answer: "Charango"
+    });
+    expect(submitted.ok).toBe(true);
+    if (!submitted.ok) throw new Error(submitted.error);
+    expect(submitted.room.phase).toBe("ANSWERING");
+
+    client.disconnect();
+    await vi.waitFor(async () => {
+      const current = await store.get(room.state.code);
+      expect(current?.state.phase).toBe("REVEAL");
+    });
+    const revealed = await store.get(room.state.code);
+    expect(revealed?.state.reveal).toContainEqual(
+      expect.objectContaining({
+        playerId: guestPlayerId,
+        rawText: "Charango"
+      })
+    );
   });
 
   it("resolves AI aliases before checking multiplayer clashes", async () => {
