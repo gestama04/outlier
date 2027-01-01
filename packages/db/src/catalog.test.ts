@@ -11,12 +11,56 @@ const legacySlugs = new Set([
   "sport-without-ball"
 ]);
 
+const expandedCatalogSlugs = new Set([
+  "superhero",
+  "animated-film",
+  "famous-singer-or-band",
+  "famous-television-series",
+  "fairy-tale",
+  "video-game-character",
+  "famous-film-director",
+  "musical-genre",
+  "fictional-villain",
+  "mythological-creature",
+  "world-landmark",
+  "airport-item",
+  "currency",
+  "famous-mountain-range",
+  "us-state",
+  "european-river",
+  "mode-of-transport",
+  "hotel-amenity",
+  "capital-city-in-americas",
+  "famous-desert",
+  "programming-language",
+  "messaging-app",
+  "car-brand",
+  "phone-app",
+  "computer-hardware-component",
+  "office-supply",
+  "household-chore",
+  "room-in-a-house",
+  "piece-of-furniture",
+  "winter-clothing",
+  "ice-cream-flavor",
+  "pizza-topping",
+  "dessert-or-pastry",
+  "hot-or-cold-drink",
+  "school-subject",
+  "body-part-or-organ",
+  "weather-phenomenon",
+  "common-fear",
+  "classroom-item",
+  "toolbox-item"
+]);
+
 describe("challenge catalog", () => {
-  it("contains at least 60 unique kebab-case bilingual slugs", () => {
+  it("contains at least 100 unique kebab-case bilingual slugs", () => {
     const slugs = challengeData.map((challenge) => challenge.key);
 
     expect(new Set(slugs).size).toBe(slugs.length);
-    expect(slugs.length).toBeGreaterThanOrEqual(60);
+    expect(slugs.length).toBeGreaterThanOrEqual(100);
+    expect(challengeData.filter((challenge) => expandedCatalogSlugs.has(challenge.key))).toHaveLength(40);
 
     for (const challenge of challengeData) {
       expect(challenge.key).toMatch(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
@@ -33,6 +77,9 @@ describe("challenge catalog", () => {
         const invalidAnswers = localized.answers.filter((answer) => !answer.valid);
 
         expect(validAnswers.length, `${challenge.key} (${locale}) valid answers`).toBeGreaterThanOrEqual(14);
+        if (expandedCatalogSlugs.has(challenge.key)) {
+          expect(validAnswers, `${challenge.key} (${locale}) valid answers`).toHaveLength(15);
+        }
         if (!legacySlugs.has(challenge.key)) {
           expect(validAnswers.length, `${challenge.key} (${locale}) valid answers`).toBeLessThanOrEqual(22);
         }
@@ -47,7 +94,10 @@ describe("challenge catalog", () => {
           for (const text of [answer.text, ...(answer.aliases ?? [])]) {
             const normalized = normalizeAnswer(text, locale).normalized;
             const existingIndex = canonicalByNormalized.get(normalized);
-            if (existingIndex !== undefined && existingIndex !== answerIndex) {
+            if (
+              existingIndex !== undefined &&
+              (existingIndex !== answerIndex || expandedCatalogSlugs.has(challenge.key))
+            ) {
               collisions.push(`${normalized}: answer ${existingIndex} and ${answerIndex}`);
             } else {
               canonicalByNormalized.set(normalized, answerIndex);

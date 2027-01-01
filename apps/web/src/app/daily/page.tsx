@@ -213,10 +213,10 @@ export default function DailyPage() {
                 </button>
               </form>
             ) : (
-              <div className="mt-7" aria-live="polite">
-                <div className="rounded-xl p-5" style={{ background: `var(--${result.evaluation.tier === "OUTLIER" ? "outlier" : result.evaluation.tier === "UNCOMMON" ? "uncommon" : result.evaluation.tier === "COMMON" ? "common" : "invalid"}-bg)` }}>
+              <div className="animate-result-in mt-7" aria-live="polite">
+                <div className={`rounded-xl p-5 ${result.evaluation.tier === "OUTLIER" ? "outlier-celebrate relative overflow-hidden" : ""}`} style={{ background: `var(--${result.evaluation.tier === "OUTLIER" ? "outlier" : result.evaluation.tier === "UNCOMMON" ? "uncommon" : result.evaluation.tier === "COMMON" ? "common" : "invalid"}-bg)` }}>
                   <span className="text-xs font-bold tracking-[0.16em]" style={{ color: `var(--${result.evaluation.tier === "OUTLIER" ? "outlier" : result.evaluation.tier === "UNCOMMON" ? "uncommon" : result.evaluation.tier === "COMMON" ? "common" : "invalid"}-fg)` }}>
-                    {tierCopy[result.evaluation.tier].label}
+                    <span>{tierCopy[result.evaluation.tier].label}</span>{result.evaluation.tier === "OUTLIER" && <span className="ml-1" aria-hidden="true">✦</span>}
                   </span>
                   <p className="font-display mt-2 text-xl font-bold tracking-tight">{tierCopy[result.evaluation.tier].verdict}</p>
                 </div>
@@ -227,7 +227,7 @@ export default function DailyPage() {
                   </div>
                   <div className="rounded-xl border p-4" style={{ borderColor: "var(--border)" }}>
                     <p className="text-[11px] font-bold uppercase" style={{ color: "var(--muted)" }}>{pt ? "Pontuação" : "Score"}</p>
-                    <p className="font-display mt-2 text-3xl font-bold tabular-nums">{result.evaluation.score}<span className="font-sans text-base font-medium" style={{ color: "var(--muted)" }}> / 100</span></p>
+                    <p className="font-display mt-2 text-3xl font-bold tabular-nums">{result.evaluation.score}<span className="text-base font-medium" style={{ color: "var(--muted)", fontFamily: "var(--font-jakarta), sans-serif" }}> / 100</span></p>
                   </div>
                 </div>
                 <p className="mt-4 text-sm" style={{ color: "var(--ink-secondary)" }}>
@@ -241,14 +241,14 @@ export default function DailyPage() {
                 <div className="mt-6">
                   <h2 className="text-sm font-bold">{pt ? "A multidão" : "The Crowd"}</h2>
                   <ul className="mt-3 space-y-3">
-                    {result.crowdComparison.map((row) => (
+                    {result.crowdComparison.map((row, index) => (
                       <li key={row.canonicalAnswerId}>
                         <div className="mb-1 flex items-center justify-between text-sm">
                           <span className="truncate font-bold">{row.displayName}{row.isPlayerAnswer && <span className="ml-2 rounded-full px-2 py-0.5 text-[9px]" style={{ background: "var(--accent-soft)", color: "var(--accent)" }}>{pt ? "TU" : "YOU"}</span>}</span>
                           <span className="font-semibold tabular-nums">{(row.estimatedProbability * 100).toFixed(1)}%</span>
                         </div>
                         <div className="h-2 overflow-hidden rounded-full" style={{ background: "var(--border)" }}>
-                          <div className="h-full rounded-full" style={{ width: `${Math.max(3, row.estimatedProbability * 100)}%`, background: `var(--${row.tier.toLowerCase()}-fg)` }} />
+                          <div className="animate-bar-fill h-full rounded-full" style={{ width: `${Math.max(3, row.estimatedProbability * 100)}%`, background: `var(--${row.tier.toLowerCase()}-fg)`, animationDelay: `${index * 60}ms` }} />
                         </div>
                       </li>
                     ))}

@@ -117,7 +117,7 @@ export default function RoomsPage() {
               </label>
               <label className="text-sm font-bold">{pt ? "Rondas" : "Rounds"}
                 <select value={rounds} onChange={(event) => setRounds(Number(event.target.value))} className="focus-ring mt-2 w-full rounded-xl border bg-[var(--surface)] px-3 py-3" style={{ borderColor: "var(--border)" }}>
-                  <option value={3}>3</option><option value={5}>5</option><option value={7}>7</option><option value={10}>10</option>
+                  <option value={3}>3</option><option value={5}>5</option><option value={7}>7</option><option value={10}>10</option><option value={15}>15</option><option value={20}>20</option>
                 </select>
               </label>
             </div>

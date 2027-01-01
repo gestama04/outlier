@@ -73,7 +73,6 @@ export default function RoomPage() {
   const [error, setError] = useState("");
   const [copied, setCopied] = useState<"code" | "invite" | null>(null);
   const [reconnecting, setReconnecting] = useState(false);
-  const [joined, setJoined] = useState(false);
   const [, setCountdownTick] = useState(0);
   const socketRef = useRef<Socket | null>(null);
   const joinSocketRef = useRef<((nickname: string) => void) | null>(null);
@@ -98,7 +97,6 @@ export default function RoomPage() {
       if (cancelled) return;
       if (ack.ok) {
         setRoom(ack.room);
-        setJoined(true);
         setError("");
         return;
       }
@@ -217,6 +215,17 @@ export default function RoomPage() {
       : window.localStorage.getItem(PLAYER_TOKEN_STORAGE_KEY);
     return token ? token.split(".")[0] === player.playerId : false;
   }), [room]);
+  const podiumPlayers = room?.phase === "FINISHED"
+    ? [...room.players].sort((a, b) => b.score - a.score)
+    : [];
+  const firstPlaceScore = podiumPlayers[0]?.score ?? 0;
+  const firstPlacePlayers = firstPlaceScore > 0
+    ? podiumPlayers.filter((player) => player.score === firstPlaceScore)
+    : [];
+  const meIsFirst = Boolean(
+    me && firstPlacePlayers.some((player) => player.playerId === me.playerId)
+  );
+  const meTiedForFirst = meIsFirst && firstPlacePlayers.length > 1;
   const connectedPlayers = room?.players.filter((player) => player.connected) ?? [];
   const allConnectedPlayersSubmitted =
     connectedPlayers.length > 0 &&
@@ -345,7 +354,7 @@ export default function RoomPage() {
         {room && (
           <>
             {room.phase === "LOBBY" && (
-              <section className="grid gap-4 md:grid-cols-[1fr_280px]">
+              <section className="mx-auto max-w-2xl">
                 <div className="surface rounded-2xl p-5 sm:p-7">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
@@ -410,7 +419,7 @@ export default function RoomPage() {
                     {room.reveal?.map((entry, index) => {
                       const tone = revealTone(entry.tier);
                       return (
-                        <article key={entry.playerId} className="surface reveal-card rounded-xl p-4" style={{ animationDelay: `${index * 90}ms` }}>
+                        <article key={entry.playerId} className={`surface reveal-card rounded-xl p-4 ${entry.collided ? "clash-shake" : entry.tier === "OUTLIER" ? "outlier-celebrate relative overflow-hidden" : ""}`} style={{ animationDelay: `${index * 90}ms` }}>
                           <div className="flex items-start justify-between gap-3">
                             <div>
                               <p className="text-sm font-bold">{entry.nickname}</p>
@@ -447,7 +456,11 @@ export default function RoomPage() {
               <section className="mx-auto max-w-xl text-center">
                 <p className="text-[11px] font-bold tracking-[0.18em]" style={{ color: "var(--accent)" }}>{pt ? "RESULTADO FINAL" : "FINAL PODIUM"}</p>
                 <h1 className="font-display mt-2 text-4xl font-extrabold">{pt ? "Pódio" : "Podium"}</h1>
-                <div className="surface mt-5 rounded-2xl p-5">{[...room.players].sort((a, b) => b.score - a.score).map((player, index) => <div key={player.playerId} className="flex items-center justify-between border-b py-4 last:border-0" style={{ borderColor: "var(--border)" }}><span className="font-bold">{index === 0 ? "♛ " : ""}{index + 1}. {player.nickname}</span><span className="font-display text-xl font-bold tabular-nums">{player.score}</span></div>)}</div>
+                {meIsFirst && <p className="mt-4 rounded-xl border px-4 py-3 text-sm font-bold" role="status" style={{ borderColor: "var(--outlier-fg)", background: "var(--outlier-bg)", color: "var(--outlier-fg)" }}>{pt ? meTiedForFirst ? "Empataste no primeiro lugar!" : "Venceste a partida!" : meTiedForFirst ? "You tied for first!" : "You won the match!"}</p>}
+                <div className="surface mt-5 rounded-2xl p-5">{podiumPlayers.map((player, index) => {
+                  const isFirstPlace = firstPlaceScore > 0 && player.score === firstPlaceScore;
+                  return <div key={player.playerId} className={`flex items-center justify-between py-4 ${isFirstPlace ? "outlier-celebrate relative overflow-hidden rounded-xl border px-3" : "border-b last:border-0"}`} style={{ borderColor: isFirstPlace ? "var(--outlier-fg)" : "var(--border)", background: isFirstPlace ? "var(--outlier-bg)" : undefined }}><span className="font-bold">{index === 0 ? "♛ " : ""}{index + 1}. {player.nickname}</span><span className="font-display text-xl font-bold tabular-nums">{player.score}</span></div>;
+                })}</div>
                 {me?.isHost && <button onClick={() => emit("room:rematch")} className="primary-button focus-ring mt-5 w-full rounded-xl px-5 py-4 text-sm font-bold">{pt ? "Jogar novamente" : "Play Again"} →</button>}
                 <div className="mt-4 flex justify-center gap-4 text-sm font-bold"><Link href={`/daily?locale=${locale}`}>{pt ? "Modo diário" : "Daily Mode"}</Link><Link href="/">{pt ? "Início" : "Home"}</Link></div>
               </section>

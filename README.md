@@ -23,7 +23,7 @@ Outlier asks players to give an open-ended answer to a prompt such as “Name a 
 
 The application combines:
 
-- Bilingual Portuguese and English UX, with a catalog of 60+ synchronized challenge themes.
+- Bilingual Portuguese and English UX, with a catalog of 100 synchronized challenge themes.
 - Daily Mode with idempotent anonymous-player submissions, token-based persistence, and streak tracking.
 - Real-time rooms with four-character codes, Socket.IO transport, and Redis-backed ephemeral state.
 - Three-layer answer validation: deterministic catalog matching, cached decisions, and an optional AI judge.
@@ -39,7 +39,7 @@ One challenge is shared per UTC day. Portuguese and English use the same challen
 
 ### Live Multiplayer Rooms (`/rooms`)
 
-Players create or join rooms using a four-character code. Hosts choose 3, 5, 7, or 10 rounds and a 20, 30, or 45-second timer. The server owns room state and round deadlines; clients receive synchronized presence, reconnect into their existing player identity, and see answers only at the per-round reveal. A canonical-answer collision produces a **CLASH (0 pts)** for every player in that collision. Matches finish with a podium and can be rematched in the same room.
+Players create or join rooms using a four-character code. Hosts choose 3, 5, 7, 10, 15, or 20 rounds and a 20, 30, or 45-second timer. The server owns room state and round deadlines; clients receive synchronized presence, reconnect into their existing player identity, and see answers only at the per-round reveal. A canonical-answer collision produces a **CLASH (0 pts)** for every player in that collision. Matches finish with a podium and can be rematched in the same room.
 
 ## Core Engineering & Scoring Engine
 
