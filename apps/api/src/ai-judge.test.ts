@@ -246,16 +246,37 @@ describe("GroqAiJudge", () => {
       "An unambiguous common surname or widely used short name"
     );
     expect(requestBody.messages[0].content).toContain(
-      "valid_canonical_answers already contains the most obvious and common answers for this challenge"
+      'Step 1 — validity: for challenge_type "open", assess the answer literally against real life. Ask whether it genuinely exists in or satisfies the prompt in the real world, not just whether it matches the narrow theme of the catalog examples.'
     );
     expect(requestBody.messages[0].content).toContain(
-      '"Máquina de ecografia" for "something with a screen" or "Charango" for "musical instrument"'
+      'For challenge_type "closed", keep validity strictly factual according to the category'
     );
     expect(requestBody.messages[0].content).toContain(
-      'Reserve "UNCOMMON" only for moderately well-known everyday omissions that roughly 10–15% of players would still think of immediately.'
+      "Judge estimatedPriorTier ONLY by what percentage of players would immediately think of and type this answer in a word game — NEVER by how physically common the object is in real life."
     );
     expect(requestBody.messages[0].content).toContain(
-      'Reserve "COMMON" strictly for major, unmistakable everyday omissions that more than 15% of players would immediately pick.'
+      'Almost every museum has restrooms ("Casa de banho"), yet very few players think to type "Casa de banho" before paintings, sculptures, or mummies, so it is "OUTLIER", NOT "COMMON" or "UNCOMMON".'
+    );
+    expect(requestBody.messages[0].content).toContain(
+      'Do not collapse a genuinely distinct specific type or subtype into a broader common catalog entry just to avoid new_valid.'
+    );
+    expect(requestBody.messages[0].content).toContain(
+      "Because valid_canonical_answers already covers the top ~15 most top-of-mind answers, most legitimate new_valid answers outside that catalog belong in \"OUTLIER\" (<10% player recall)."
+    );
+    expect(requestBody.messages[0].content).toContain(
+      '"PlayStation VR2" / "PSVR2" for something with a screen'
+    );
+    expect(requestBody.messages[0].content).toContain(
+      '"Extintor de incêndio" or "Casa de banho" in a museum'
+    );
+    expect(requestBody.messages[0].content).toContain(
+      '"Kuduro" for dance style, "Charango" for instrument'
+    );
+    expect(requestBody.messages[0].content).toContain(
+      'Reserve "UNCOMMON" (10–15% player recall) ONLY for major mainstream category members that are obviously as top-of-mind as ranks #3–#5 of the catalog.'
+    );
+    expect(requestBody.messages[0].content).toContain(
+      'Reserve "COMMON" (>15% player recall) almost never — ONLY when the catalog accidentally omitted one of the top 2–3 most famous, universally first-thought answers in the entire category (for example, forgetting "Apple" for a fruit).'
     );
   });
 
