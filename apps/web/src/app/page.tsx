@@ -57,14 +57,14 @@ export default function Home() {
         <section className="surface mx-auto max-w-2xl rounded-2xl p-5 sm:p-7">
           <div className="flex items-center justify-between">
             <h2 className="font-display text-xl font-bold tracking-tight">{pt ? "Como funciona a raridade" : "How rarity works"}</h2>
-            <span className="font-mono text-xs" style={{ color: "var(--muted)" }}>{pt ? "UM INGREDIENTE DE PIZZA" : "A PIZZA TOPPING"}</span>
+            <span className="text-xs font-semibold tracking-wider" style={{ color: "var(--muted)" }}>{pt ? "UM INGREDIENTE DE PIZZA" : "A PIZZA TOPPING"}</span>
           </div>
           <div className="mt-5 space-y-4">
             {bars.map(([name, percent, label, tone], index) => (
               <div key={name}>
                 <div className="mb-1.5 flex items-center justify-between text-sm">
                   <span className="font-bold">{name}</span>
-                  <span className="font-mono">{percent}</span>
+                  <span className="font-semibold tabular-nums">{percent}</span>
                 </div>
                 <div className="h-2.5 overflow-hidden rounded-full" style={{ background: "var(--border)" }}>
                   <div className="h-full rounded-full" style={{

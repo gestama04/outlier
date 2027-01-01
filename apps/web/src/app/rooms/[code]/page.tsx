@@ -382,7 +382,7 @@ export default function RoomPage() {
             )}
             {room.phase === "ANSWERING" && (
               <section className="mx-auto max-w-2xl">
-                <div className="flex items-center justify-between"><p className="text-sm font-bold">{pt ? "Ronda" : "Round"} {room.currentRound} / {room.totalRounds}</p><p className={`font-mono text-2xl font-bold ${remainingSeconds <= 5 ? "text-red-500" : remainingSeconds <= 10 ? "text-amber-500" : ""}`}>{remainingSeconds}s</p></div>
+                <div className="flex items-center justify-between"><p className="text-sm font-bold">{pt ? "Ronda" : "Round"} {room.currentRound} / {room.totalRounds}</p><p className={`font-display text-2xl font-bold tabular-nums ${remainingSeconds <= 5 ? "text-red-500" : remainingSeconds <= 10 ? "text-amber-500" : ""}`}>{remainingSeconds}s</p></div>
                 <div className="mt-2 h-2 overflow-hidden rounded-full" style={{ background: "var(--border)" }}><div className="h-full rounded-full transition-[width] duration-250" style={{ width: `${room.settings.roundDurationSec ? Math.min(100, remainingSeconds / room.settings.roundDurationSec * 100) : 0}%`, background: remainingSeconds <= 5 ? "var(--invalid-fg)" : remainingSeconds <= 10 ? "#f59e0b" : "var(--accent)" }} /></div>
                 <div className="surface mt-5 rounded-2xl p-5 sm:p-8">
                   <p className="text-[11px] font-bold tracking-[0.18em]" style={{ color: "var(--accent)" }}>{pt ? "SUPERA A MULTIDÃO" : "BEAT THE CROWD"}</p>
@@ -419,7 +419,7 @@ export default function RoomPage() {
                                 {entry.displayName && entry.rawText.trim().toLowerCase() !== entry.displayName.trim().toLowerCase() ? ` → ${entry.displayName}` : ""}
                               </p>
                             </div>
-                            <p className="font-mono text-lg font-bold">+{entry.roundScore}</p>
+                            <p className="font-display text-lg font-bold tabular-nums">+{entry.roundScore}</p>
                           </div>
                           <div className="mt-3 flex flex-wrap gap-2">
                             <span className="rounded-full px-2.5 py-1 text-[10px] font-bold" style={{ background: entry.collided ? "var(--invalid-bg)" : tone.background, color: entry.collided ? "var(--invalid-fg)" : tone.foreground }}>
@@ -440,14 +440,14 @@ export default function RoomPage() {
                     </button>
                   )}
                 </div>
-                <aside className="surface h-fit rounded-2xl p-4"><h2 className="font-display font-bold">{pt ? "Tabela ao vivo" : "Live Leaderboard"}</h2><div className="mt-3 space-y-2">{[...room.players].sort((a, b) => b.score - a.score).map((player, index) => <div key={player.playerId} className="flex items-center justify-between border-t py-2 text-sm" style={{ borderColor: "var(--border)" }}><span>{index + 1}. {player.nickname}</span><span className="font-mono font-bold">{player.score}</span></div>)}</div></aside>
+                <aside className="surface h-fit rounded-2xl p-4"><h2 className="font-display font-bold">{pt ? "Tabela ao vivo" : "Live Leaderboard"}</h2><div className="mt-3 space-y-2">{[...room.players].sort((a, b) => b.score - a.score).map((player, index) => <div key={player.playerId} className="flex items-center justify-between border-t py-2 text-sm" style={{ borderColor: "var(--border)" }}><span>{index + 1}. {player.nickname}</span><span className="font-semibold tabular-nums">{player.score}</span></div>)}</div></aside>
               </section>
             )}
             {room.phase === "FINISHED" && (
               <section className="mx-auto max-w-xl text-center">
                 <p className="text-[11px] font-bold tracking-[0.18em]" style={{ color: "var(--accent)" }}>{pt ? "RESULTADO FINAL" : "FINAL PODIUM"}</p>
                 <h1 className="font-display mt-2 text-4xl font-extrabold">{pt ? "Pódio" : "Podium"}</h1>
-                <div className="surface mt-5 rounded-2xl p-5">{[...room.players].sort((a, b) => b.score - a.score).map((player, index) => <div key={player.playerId} className="flex items-center justify-between border-b py-4 last:border-0" style={{ borderColor: "var(--border)" }}><span className="font-bold">{index === 0 ? "♛ " : ""}{index + 1}. {player.nickname}</span><span className="font-mono text-xl font-bold">{player.score}</span></div>)}</div>
+                <div className="surface mt-5 rounded-2xl p-5">{[...room.players].sort((a, b) => b.score - a.score).map((player, index) => <div key={player.playerId} className="flex items-center justify-between border-b py-4 last:border-0" style={{ borderColor: "var(--border)" }}><span className="font-bold">{index === 0 ? "♛ " : ""}{index + 1}. {player.nickname}</span><span className="font-display text-xl font-bold tabular-nums">{player.score}</span></div>)}</div>
                 {me?.isHost && <button onClick={() => emit("room:rematch")} className="primary-button focus-ring mt-5 w-full rounded-xl px-5 py-4 text-sm font-bold">{pt ? "Jogar novamente" : "Play Again"} →</button>}
                 <div className="mt-4 flex justify-center gap-4 text-sm font-bold"><Link href={`/daily?locale=${locale}`}>{pt ? "Modo diário" : "Daily Mode"}</Link><Link href="/">{pt ? "Início" : "Home"}</Link></div>
               </section>

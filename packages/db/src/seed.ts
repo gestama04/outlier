@@ -52,8 +52,8 @@ for (const definition of challengeData) {
     });
 
     const calibratedWeights = [
-      400, 350, 150, 120, 100, 80, 65, 50, 40, 32, 27, 23,
-      20, 17, 15, 13, 11, 9, 8, 7, 6, 5, 4, 3, 2
+      320, 260, 210, 175, 130, 95, 70, 52, 38, 28, 21, 16,
+      13, 11, 9, 8, 7, 6, 5, 4, 3, 2, 2, 1, 1
     ];
     for (const [answerIndex, answer] of localized.answers.entries()) {
       const normalizedText = normalizeAnswer(answer.text, locale).normalized;
@@ -95,7 +95,7 @@ for (const definition of challengeData) {
         challengeId,
         canonicalAnswerId,
         valid: answer.valid,
-        priorWeight: answer.valid ? (calibratedWeights[answerIndex] ?? 12) : 0
+        priorWeight: answer.valid ? (calibratedWeights[answerIndex] ?? 1) : 0
       });
     }
   }

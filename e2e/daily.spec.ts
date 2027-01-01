@@ -28,7 +28,7 @@ test("daily challenge is answerable once and its result persists", async ({ page
   await expect(crowdHeading).toBeVisible();
   await expect(answerSummary).toBeVisible();
 
-  const shareText = page.locator("p.font-mono.whitespace-pre-line");
+  const shareText = page.getByTestId("daily-share-text");
   await expect(shareText).toBeVisible();
   await expect.poll(() => shareText.innerText()).not.toContain(answer);
 

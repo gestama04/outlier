@@ -245,6 +245,18 @@ describe("GroqAiJudge", () => {
     expect(requestBody.messages[0].content).toContain(
       "An unambiguous common surname or widely used short name"
     );
+    expect(requestBody.messages[0].content).toContain(
+      "valid_canonical_answers already contains the most obvious and common answers for this challenge"
+    );
+    expect(requestBody.messages[0].content).toContain(
+      '"Máquina de ecografia" for "something with a screen" or "Charango" for "musical instrument"'
+    );
+    expect(requestBody.messages[0].content).toContain(
+      'Reserve "UNCOMMON" only for moderately well-known everyday omissions that roughly 10–15% of players would still think of immediately.'
+    );
+    expect(requestBody.messages[0].content).toContain(
+      'Reserve "COMMON" strictly for major, unmistakable everyday omissions that more than 15% of players would immediately pick.'
+    );
   });
 
   it("normalizes Groq verdicts and truncates long reasons", async () => {

@@ -163,7 +163,7 @@ export default function DailyPage() {
         {challenge && (
           <div className="mt-5 flex flex-wrap items-center justify-between gap-2">
             <div className="flex gap-2">
-              <span className="surface rounded-full px-3 py-1.5 font-mono text-xs">#{challenge.challengeNumber} · {challenge.challengeDate}</span>
+              <span className="surface rounded-full px-3 py-1.5 text-xs font-semibold tabular-nums">#{challenge.challengeNumber} · {challenge.challengeDate}</span>
               {(challenge.playerStats.currentStreak > 0) && (
                 <span className="surface rounded-full px-3 py-1.5 text-xs font-bold">🔥 {challenge.playerStats.currentStreak} {pt
                   ? challenge.playerStats.currentStreak === 1 ? "dia" : "dias"
@@ -205,7 +205,7 @@ export default function DailyPage() {
                     className="focus-ring w-full rounded-xl border bg-transparent px-4 py-4 pr-16 outline-none"
                     style={{ borderColor: "var(--border)", color: "var(--ink)" }}
                   />
-                  <span className="font-mono absolute right-4 top-1/2 -translate-y-1/2 text-xs" style={{ color: "var(--muted)" }}>{answer.length}/100</span>
+                  <span className="absolute right-4 top-1/2 -translate-y-1/2 text-xs tabular-nums" style={{ color: "var(--muted)" }}>{answer.length}/100</span>
                 </div>
                 {error && <p className="mt-3 text-sm" style={{ color: "var(--invalid-fg)" }} role="alert">{error}</p>}
                 <button type="submit" disabled={submitting || !answer.trim()} className="primary-button focus-ring mt-3 w-full rounded-xl px-5 py-4 text-sm font-bold disabled:cursor-wait disabled:opacity-50">
@@ -223,11 +223,11 @@ export default function DailyPage() {
                 <div className="mt-4 grid grid-cols-2 gap-3">
                   <div className="rounded-xl border p-4" style={{ borderColor: "var(--border)" }}>
                     <p className="text-[11px] font-bold uppercase" style={{ color: "var(--muted)" }}>{pt ? "Multidão" : "Crowd Share"}</p>
-                    <p className="font-mono mt-2 text-3xl">{(result.evaluation.estimatedProbability * 100).toFixed(1)}%</p>
+                    <p className="font-display mt-2 text-3xl font-bold tabular-nums">{(result.evaluation.estimatedProbability * 100).toFixed(1)}%</p>
                   </div>
                   <div className="rounded-xl border p-4" style={{ borderColor: "var(--border)" }}>
                     <p className="text-[11px] font-bold uppercase" style={{ color: "var(--muted)" }}>{pt ? "Pontuação" : "Score"}</p>
-                    <p className="font-mono mt-2 text-3xl">{result.evaluation.score}<span className="text-base" style={{ color: "var(--muted)" }}> / 100</span></p>
+                    <p className="font-display mt-2 text-3xl font-bold tabular-nums">{result.evaluation.score}<span className="font-sans text-base font-medium" style={{ color: "var(--muted)" }}> / 100</span></p>
                   </div>
                 </div>
                 <p className="mt-4 text-sm" style={{ color: "var(--ink-secondary)" }}>
@@ -245,7 +245,7 @@ export default function DailyPage() {
                       <li key={row.canonicalAnswerId}>
                         <div className="mb-1 flex items-center justify-between text-sm">
                           <span className="truncate font-bold">{row.displayName}{row.isPlayerAnswer && <span className="ml-2 rounded-full px-2 py-0.5 text-[9px]" style={{ background: "var(--accent-soft)", color: "var(--accent)" }}>{pt ? "TU" : "YOU"}</span>}</span>
-                          <span className="font-mono">{(row.estimatedProbability * 100).toFixed(1)}%</span>
+                          <span className="font-semibold tabular-nums">{(row.estimatedProbability * 100).toFixed(1)}%</span>
                         </div>
                         <div className="h-2 overflow-hidden rounded-full" style={{ background: "var(--border)" }}>
                           <div className="h-full rounded-full" style={{ width: `${Math.max(3, row.estimatedProbability * 100)}%`, background: `var(--${row.tier.toLowerCase()}-fg)` }} />
@@ -255,17 +255,17 @@ export default function DailyPage() {
                   </ul>
                   {!playerRow && result.evaluation.valid && result.evaluation.displayName && (
                     <p className="mt-4 border-t pt-3 text-sm" style={{ borderColor: "var(--border)" }}>
-                      {pt ? "A tua resposta" : "Your answer"}: <strong>{result.evaluation.displayName}</strong> · <span className="font-mono">{(result.evaluation.estimatedProbability * 100).toFixed(1)}%</span>
+                      {pt ? "A tua resposta" : "Your answer"}: <strong>{result.evaluation.displayName}</strong> · <span className="font-semibold tabular-nums">{(result.evaluation.estimatedProbability * 100).toFixed(1)}%</span>
                     </p>
                   )}
                 </div>
                 <div className="mt-6 border-t pt-5" style={{ borderColor: "var(--border)" }}>
-                  <p className="font-mono whitespace-pre-line rounded-lg border px-3 py-3 text-xs leading-5" style={{ borderColor: "var(--border)", color: "var(--ink-secondary)" }}>{result.shareText}</p>
+                  <p data-testid="daily-share-text" className="whitespace-pre-line rounded-lg border px-3 py-3 text-xs font-medium leading-5 tabular-nums" style={{ borderColor: "var(--border)", color: "var(--ink-secondary)" }}>{result.shareText}</p>
                   <button type="button" onClick={copyResult} className="primary-button focus-ring mt-3 w-full rounded-xl px-5 py-3 text-sm font-bold">
                     {copied ? (pt ? "Copiado!" : "Copied!") : (pt ? "Copiar resultado" : "Copy Result")}
                   </button>
                   {error && <p className="mt-2 text-sm" style={{ color: "var(--invalid-fg)" }} role="alert">{error}</p>}
-                  <p className="font-mono mt-4 text-center text-xs" style={{ color: "var(--muted)" }}>{countdownText(locale)}<span className="hidden">{nowTick}</span></p>
+                  <p className="mt-4 text-center text-xs font-medium tabular-nums" style={{ color: "var(--muted)" }}>{countdownText(locale)}<span className="hidden">{nowTick}</span></p>
                 </div>
               </div>
             )}
